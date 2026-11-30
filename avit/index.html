@@ -1,0 +1,1092 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Active Vision Transformers</title>
+  <meta name="description" content="Active Vision Transformers build DINOv3's feature map of a whole scene from a few foveated glimpses.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='20.5' fill='none' stroke='%23161d33' stroke-width='11'/%3E%3Ccircle cx='32' cy='32' r='7' fill='%2332519b'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    /* The paper's theme (figures/paperstyle.py of branch figure-style): the navy of our method, its light periwinkle, the mauve and
+       salmon of the breakdown chart, CanViT-B's coral; the token box colours by side. */
+    :root {
+      --ink: #161d33;
+      --muted: #5d6476;
+      --line: #e4e7ef;
+      --paper: #ffffff;
+      --navy: #32519b;
+      --navy-dark: #253e7c;
+      --peri: #9dafd4;
+      --mauve: #d4b2c8;
+      --salmon: #fac3b5;
+      --coral: #e8765b;
+      --tok16: #ffe66d; --tok32: #ffb86b; --tok64: #ff8fa3; --tok96: #c7a6ff; --tok128: #8ecbff;
+      /* the title's size, and the width of its line (11.71 em in IBM Plex Sans Bold): the pictures, the chart, the players and the
+         text under them are as wide as the title (user, 26 Nov 2026), or as the window where the title takes two lines */
+      --title-size: clamp(2.2rem, 6.2vw, 5.2rem);
+      --column: calc(var(--title-size) * 11.71);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--paper);
+      font-family: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    img { display: block; max-width: 100%; height: auto; }
+    a { color: inherit; }
+
+    /* ------------------------------------------------------------------ hero */
+    .hero {
+      min-height: 100vh; display: flex; align-items: center;
+      padding: 48px 16px;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 14% 8%, rgba(157, 175, 212, .32), transparent 26rem),
+        radial-gradient(circle at 86% 6%, rgba(250, 195, 181, .38), transparent 24rem),
+        radial-gradient(circle at 52% 0%, rgba(212, 178, 200, .16), transparent 20rem),
+        linear-gradient(180deg, #f8f9fd 0%, #fff 82%);
+    }
+    .hero-inner { width: min(100%, 1240px); margin: auto; text-align: center; }
+    .eyebrow {
+      margin: 0 0 10px; color: var(--navy);
+      font-size: .78rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase;
+    }
+
+    /* The title (user, 24 Nov 2026): the paper's name in words, in place of the "aViT" logo and the line under it. One
+       line on a wide window, two balanced lines on a narrow one. */
+    .title {
+      margin: 0 auto 28px; font-size: var(--title-size); font-weight: 700;
+      line-height: 1.05; letter-spacing: -.035em; color: var(--ink); text-wrap: balance;
+    }
+
+    .subtitle {
+      max-width: 820px; margin: 18px auto 14px; color: #3f4860;
+      font-size: clamp(1.1rem, 2vw, 1.42rem); line-height: 1.45;
+    }
+    /* The authors: each name is kept whole, and the names wrap between one another on a narrow window. The marks after a
+       name (1, 2: the affiliation; *: equal contribution) are raised without opening up the lines. */
+    .authors { max-width: 660px; margin: 18px auto 8px; font-size: 1.05rem; font-weight: 500; line-height: 1.7; text-wrap: balance; }
+    @media (max-width: 720px) { .authors br { display: none; } }      /* four names and three (user, 21 Nov 2026); on a narrow window they wrap as they fit */
+    .authors span { display: inline-block; white-space: nowrap; margin: 0 9px; }
+    .affiliations { margin: 0; color: var(--muted); font-size: .9rem; text-wrap: balance; }
+    .affiliations span { display: inline-block; white-space: nowrap; margin: 0 10px; }
+    .authors sup, .affiliations sup, .equal sup { font-size: .68em; line-height: 0; vertical-align: baseline; position: relative; top: -.5em; }
+    .authors sup { margin-left: 1px; color: var(--navy); font-weight: 600; }
+    .authors a { text-decoration: none; text-underline-offset: 3px; transition: color .15s ease; }      /* each name leads to its author's page (user, 26 Nov 2026) */
+    .authors a:hover, .authors a:focus-visible { color: var(--navy); text-decoration: underline; text-decoration-thickness: 1px; }
+    .authors a:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; border-radius: 2px; }
+    .affiliations sup, .equal sup { margin-right: 2px; }
+    .equal { margin: 6px 0 0; color: var(--muted); font-size: .82rem; }
+    .todo { color: var(--coral); font-style: italic; }
+    .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 26px 0 36px; }
+    .pill {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      min-height: 42px; padding: 0 18px; border: 1px solid #ccd3e2; border-radius: 3px;   /* almost square (user, 19 Nov 2026) */
+      background: #fff; color: var(--ink); font-size: .91rem; font-weight: 700; text-decoration: none;
+      box-shadow: 0 4px 16px rgba(22, 29, 51, .05);
+      transition: transform .18s ease, border-color .18s ease, color .18s ease, background .18s ease;
+    }
+    .pill:hover { transform: translateY(-2px); border-color: var(--navy); color: var(--navy); }
+    .pill.primary { border-color: var(--navy); background: var(--navy); color: #fff; }
+    .pill.primary:hover { background: var(--navy-dark); color: #fff; }
+    .pill svg { width: 18px; height: 18px; }
+
+    /* Space around the line over each section: 96 px of empty page above and below it (68 px up to 720 px wide), measured to what is seen:
+       each padding is 96 (68) less what is already empty at that edge: the heading's room over its capitals, about 7 (4) px; the
+       chart's margin, 9 (10) px; the players' bar, 36 px, there only while it is used; under the last line of text, about 1 px. */
+
+    /* ------------------------------------------------------------------ tokens
+       The same picture at one resolution as the tokens of the uniform grid and as those of one glimpse, the key of the token levels (each
+       outlined in the colour of its level) and, under them, the chart of the tokens against the picture's side. */
+    .tokens { position: relative; z-index: 1; display: flex; align-items: center; padding: 89px 16px 87px; border-top: 1px solid var(--line); }      /* (the title's background stops at its line) */
+    .tokens-inner { width: 100%; max-width: 1080px; margin: 0 auto; text-align: center; }
+    .tokens-pair canvas, .tokens-chart canvas {
+      display: block; width: 100%; background: #fff; touch-action: pan-y; outline-offset: 4px;
+      -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    }
+    .tokens-pair canvas:focus-visible, .tokens-chart canvas:focus-visible { outline: 2px solid var(--navy); }
+    .tokens-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 clamp(12px, 3.2vw, 40px); width: var(--row); margin: 0 auto; }
+    .tokens-pair figure { margin: 0; min-width: 0; }
+    .tokens-pair canvas { aspect-ratio: 1; border-radius: 3px; cursor: crosshair; box-shadow: 0 6px 28px rgba(22, 29, 51, .09); }
+    .tokens-pair figcaption { display: flex; flex-direction: column; align-items: center; gap: 5px; margin-top: 16px; }
+    .tokens-n { font-size: clamp(1.55rem, 3.2vw, 2.3rem); font-weight: 700; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: #6b7285; }
+    .ours .tokens-n { color: var(--navy); }
+    .tokens-n small { margin-left: .22em; font-size: .5em; font-weight: 600; letter-spacing: 0; }      /* the unit after the count */
+    .tokens-l { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: .85rem; line-height: 1.3; }
+    .tokens-l svg { width: 14px; height: 14px; flex: none; color: #8b93a7; }
+    .ours .tokens-l svg { color: var(--navy); }
+    .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin: 18px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
+    .legend i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; border: 2px solid; border-radius: 1px; }
+    .tokens-chart { width: min(100%, var(--column)); margin: 16px auto 0; }
+    #tokens-chart { cursor: ew-resize; }
+    #tokens-chart { background: none; border-radius: 0; box-shadow: none; }      /* (the chart stands on the page: no ground and no shadow of its own, wherever it is put) */
+    @media (max-width: 720px) { .tokens { padding-top: 64px; padding-bottom: 58px; } }
+    @media (max-width: 600px) {
+      .tokens { padding-left: 12px; padding-right: 12px; }
+      .legend { min-height: 3.3em; align-content: flex-start; gap: 4px 14px; }      /* room for two lines of it, so that the chart stays where it is as levels come and go */
+    }
+    /* ------------------------------------------------------------------ the title's background
+       Squares between lines, some of them coloured, after Mondrian's compositions: nothing in the middle, where the title is, and more and
+       more of it towards the left and right edges (drawn by the script). It goes on below the title and fades out beside what follows. */
+    .hero { position: relative; overflow: visible; background: #fff; }
+    .hero-inner { position: relative; z-index: 1; }
+    #hero-bg { position: absolute; left: 0; top: 0; width: 100%; pointer-events: none; z-index: 0; }
+    /* ------------------------------------------------------------------ the visual in the title
+       The two pictures, their counts, the key and the chart stand in the first screen, under the buttons, and nothing else does: the title screen
+       is as tall as the window (--vh: on a phone, with the browser's bars shown, as when the page is entered), and what it holds stands in its
+       middle. --row: the width of the pictures and of the chart, as wide as the sections under them (--column) where the window is tall enough,
+       else as much as leaves all of it in the window, the chart at least 150 px tall and a quarter as tall as it is wide; the title is as wide
+       as they are (its line is 11.71 em long). The chart takes the height left under the key, from 150 to 244 px. The numbers in --row: the
+       height of all but the pictures and the chart, less a twelfth of the title's (TOP), and that with the chart's 150 px. */
+    :root { --vh: 100vh; --row: max(290px, min(100vw - 32px, var(--column), (var(--vh) - 520px) * 1.69, (var(--vh) - 370px) * 1.19)); }
+    @supports (height: 100svh) { :root { --vh: 100svh; } }
+    .hero { min-height: var(--vh); padding: 24px 16px; }
+    .hero-inner { display: flex; flex-direction: column; justify-content: center; min-height: calc(var(--vh) - 48px); }
+    .title { margin: 0 auto 14px; font-size: calc(var(--row) / 11.72); white-space: nowrap; }
+    .authors { margin: 14px auto 6px; }
+    .actions { margin: 20px 0 26px; }
+    .tokens-pair figcaption { margin-top: 14px; }
+    .legend { margin-top: 16px; }
+    .tokens-chart { position: relative; flex: 1 1 auto; width: var(--row); min-height: 150px; max-height: 244px; margin: 16px auto 0; }
+    .tokens-chart canvas { position: absolute; inset: 0; height: 100%; }      /* (as tall as the room it is given: its own size would come from what is drawn in it) */
+    /* On a phone the pattern of the title's background keeps to the top and the bottom of the screen (title.js, a narrow window), and keeps
+       clear of the text: everything in the title screen is smaller there, and leaves 12% of the screen's height empty above it and below it.
+       The numbers in --row as above, for these sizes. */
+    @media (max-width: 600px) {
+      :root { --row: max(240px, min(100vw * .86, (var(--vh) * .76 - 450px) * 1.7)); }      /* (at most 86% of the width, so that it stands clear of the sides too) */
+      .hero { padding: calc(var(--vh) * .12) 12px; }
+      .hero-inner { min-height: calc(var(--vh) * .76); }
+      .title { margin-bottom: 8px; }
+      .authors { margin: 8px auto 4px; font-size: .88rem; line-height: 1.55; }
+      .authors span { margin: 0 6px; }
+      .affiliations { font-size: .76rem; }
+      .affiliations span { margin: 0 6px; }
+      .equal { margin-top: 3px; font-size: .7rem; }
+      .actions { gap: 6px; margin: 14px 0 16px; }
+      .pill { min-height: 32px; padding: 0 11px; gap: 6px; font-size: .78rem; }
+      .pill svg { width: 15px; height: 15px; }
+      .tokens-pair figcaption { margin-top: 8px; gap: 3px; }
+      .tokens-n { font-size: 1.3rem; }
+      .tokens-l { font-size: .74rem; }
+      .legend { margin-top: 10px; font-size: .74rem; gap: 3px 10px; }
+      .tokens-chart { min-height: 160px; margin-top: 2px; }      /* (the key keeps room for a second line under it, and the chart its axis name over the plot) */
+    }
+    /* ------------------------------------------------------------------ demonstrations
+       Clips of the supplementary video in three groups: a tab a group, under the player a small picture a clip of the group. Every clip is two
+       square panels side by side (1048 x 512). */
+    .demos { position: relative; z-index: 1; padding: 89px 16px 95px; border-top: 1px solid var(--line); scroll-margin-top: 0; }      /* (the space between sections: see .tokens) */
+    .demos-inner { width: 100%; max-width: 1080px; margin: 0 auto; text-align: center; }
+    .demos-player { width: min(100%, var(--column)); margin: 0 auto; container-type: inline-size; }      /* as wide as .tokens-pair above */
+    .demos h2 { margin: 0 0 22px; font-size: clamp(1.7rem, 3.4vw, 2.5rem); font-weight: 700; line-height: 1.1; letter-spacing: -.03em; }
+    .demos button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
+    .demos-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    .demos-tab {
+      min-height: 40px; padding: 0 18px; border: 1px solid #ccd3e2; border-radius: 3px; background: #fff; color: var(--muted);
+      font-size: .91rem; font-weight: 600; cursor: pointer; transition: color .15s ease, background .15s ease, border-color .15s ease;
+    }
+    .demos-tab:hover { border-color: var(--navy); color: var(--navy); }
+    .demos-tab[aria-selected="true"] { border-color: var(--navy); background: var(--navy); color: #fff; }
+    .demos-lede { min-height: 1.5em; margin: 12px auto 14px; color: var(--muted); font-size: 1rem; text-wrap: balance; }
+    /* under the player, centred: the clip's name and note, then the key (on a line of its own when they do not fit on one) */
+    .demos-head { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 6px 28px; margin: 2px 0 0; line-height: 1.3; }      /* (the last thing in the section: the space under it is the section's) */
+    .demos-title { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 2px 10px; }
+    .demos-name { font-size: 1.22rem; font-weight: 700; letter-spacing: -.015em; }
+    .demos-note { color: #3f4860; font-size: 1.02rem; }
+    .demos-note:empty { display: none; }
+    .demos-key { display: inline-flex; align-items: center; gap: 9px; flex: none; color: #3f4860; font-size: 1rem; }
+    .demos-key i { width: 17px; height: 17px; border: 3px solid #f7ae0a; border-radius: 1px; }
+    .demos-labels { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 2.29%; margin: 0 0 6px; color: #3f4860; font-size: .88rem; font-weight: 500; line-height: 1.25; }
+    .demos-screen { position: relative; aspect-ratio: 1048 / 512; overflow: hidden; cursor: pointer; background: linear-gradient(90deg, #f1f2f6 48.855%, #fff 48.855% 51.145%, #f1f2f6 51.145%); outline-offset: 3px; }
+    .demos-screen:focus-visible, .demos-tab:focus-visible, .demos-pick:focus-visible, .demos-bar button:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+    .demos-screen video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; visibility: hidden; }
+    .demos-screen video.on { visibility: visible; }
+    .demos-screen i { position: absolute; left: 0; top: 0; bottom: 0; width: 48.855%; border: 1px solid rgba(22, 29, 51, .13); pointer-events: none; }      /* each panel a square cell, flat */
+    .demos-screen i + i { left: auto; right: 0; }
+    .demos-screen .big { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; background: rgba(22, 29, 51, .72); color: #fff; opacity: 0; transition: opacity .15s ease; pointer-events: none; }
+    .demos-screen .big svg { width: 26px; height: 26px; margin: 19px 0 0 21px; display: block; }
+    .demos-screen.stopped .big { opacity: 1; }
+    /* the bar is in the space under the video, there only while it is used */
+    .demos-bar { display: flex; align-items: center; gap: 8px; height: 36px; color: var(--muted); opacity: 0; transition: opacity .18s ease; }
+    .demos-stage.bar .demos-bar, .demos-stage:has(:focus-visible) .demos-bar { opacity: 1; }
+    @media (hover: hover) { .demos-stage:hover .demos-bar { opacity: 1; } }
+    .demos-bar button { display: grid; place-items: center; width: 32px; height: 32px; flex: none; padding: 0; border: 0; border-radius: 3px; background: none; cursor: pointer; }
+    .demos-bar button:hover { background: #f0f2f8; color: var(--navy); }
+    .demos-bar svg { width: 18px; height: 18px; }
+    .demos-bar input { flex: 1; min-width: 0; height: 32px; margin: 0; background: none; cursor: pointer; -webkit-appearance: none; appearance: none; --p: 0%; }
+    .demos-bar input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--navy) var(--p), #dfe3ee var(--p)); }
+    .demos-bar input::-moz-range-track { height: 4px; border-radius: 2px; background: #dfe3ee; }
+    .demos-bar input::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--navy); }
+    .demos-bar input::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; border: 0; background: var(--navy); }
+    .demos-bar input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--navy); }
+    .demos-bar input:focus-visible { outline: 2px solid var(--navy); outline-offset: -4px; border-radius: 3px; }
+    .demos-time { min-width: 5.9em; text-align: right; font-size: .8rem; font-variant-numeric: tabular-nums; }
+    /* the small pictures: one size in every group, six to a row */
+    .demos-picks { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 12px; margin: 4px 0 26px; }      /* under the tab's sentence, over the player */
+    .demos-pick { flex: 0 0 calc((100% - 60.1px) / 6); min-width: 0; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; align-self: flex-start; }
+    .demos-pick img { width: 100%; aspect-ratio: 1048 / 512; border-radius: 3px; box-shadow: 0 0 0 1px var(--line); opacity: .82; transition: opacity .15s ease, box-shadow .15s ease; }
+    .demos-pick:hover img { opacity: 1; box-shadow: 0 0 0 1px var(--peri); }
+    .demos-pick[aria-selected="true"] img { opacity: 1; box-shadow: 0 0 0 2px var(--navy); }
+    .demos-pick b { display: block; margin-top: 8px; font-size: .88rem; font-weight: 600; line-height: 1.2; }
+    .demos-pick span { display: block; margin-top: 2px; color: var(--muted); font-size: .8rem; line-height: 1.25; }
+    .demos-pick[aria-selected="true"] b { color: var(--navy); }
+    @media (max-width: 720px) {
+      .demos { padding: 64px 16px 67px; }
+      .demos-tab { min-height: 38px; padding: 0 13px; font-size: .86rem; }
+    }
+    @media (max-width: 600px) { .demos { padding-left: 12px; padding-right: 12px; } .demos-lede { min-height: 3.1em; } }
+    @container (max-width: 560px) {
+      .demos-head { gap: 4px 20px; }
+      .demos-title { gap: 2px 8px; }
+      .demos-name { font-size: 1.05rem; }
+      .demos-note { font-size: .92rem; }
+      .demos-key { font-size: .9rem; gap: 7px; }
+      .demos-key i { width: 15px; height: 15px; border-width: 2.5px; }
+      .demos-labels { min-height: 2.5em; font-size: .74rem; }
+      .demos-picks { gap: 10px 9px; }
+      .demos-pick { flex-basis: calc((100% - 18.1px) / 3); }
+      .demos-pick b { margin-top: 6px; font-size: .8rem; }
+      .demos-pick span { font-size: .72rem; }
+      .demos-screen .big { transform: scale(.75); }
+    }
+    /* ------------------------------------------------------------------ method
+       Two sections, Example and Method, each with one scene of the supplementary video (assets/method), drawn anew without
+       its title: the depth example, with its RMSE against the compute drawn under it, and the training. Their player is the
+       Demonstrations', with one clip. */
+    .method { position: relative; z-index: 1; padding: 89px 16px 60px; border-top: 1px solid var(--line); }      /* (the space between sections: see .tokens) */
+    .method-inner { width: 100%; max-width: 1080px; margin: 0 auto; text-align: center; }
+    .method-player { width: min(100%, var(--column)); margin: 0 auto; }      /* as wide as .tokens-pair and the Demonstrations' player */
+    .method h2 { margin: 0 0 22px; font-size: clamp(1.7rem, 3.4vw, 2.5rem); font-weight: 700; line-height: 1.1; letter-spacing: -.03em; }
+    .method-lede { margin: 0 auto 26px; color: var(--muted); font-size: 1rem; text-wrap: balance; }
+    .method button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
+    .method .demos-screen { aspect-ratio: 1752 / 868; background: #fff; }
+    .depth .demos-screen { aspect-ratio: 1754 / 1278; }
+    /* the steps of the training over its clip, one sentence at a time (method.js) */
+    .method-steps { display: grid; min-height: 1.6em; margin: 0 0 16px; color: var(--ink); font-size: 1.12rem; font-weight: 500; line-height: 1.4; text-wrap: balance; }
+    .method-steps > span { grid-area: 1 / 1; transition: opacity .45s ease; }
+    .method-steps > span.off { opacity: 0; }
+    @media (max-width: 720px) { .method-steps { min-height: 2.8em; font-size: 1rem; align-items: end; } }
+    @media (max-width: 720px) { .method { padding-top: 64px; padding-bottom: 32px; } }
+    @media (max-width: 600px) { .method { padding-left: 12px; padding-right: 12px; } .method-lede { margin-bottom: 18px; } .method h2 { margin-bottom: 16px; } }
+    /* ------------------------------------------------------------------ citations, acknowledgements: as wide as the pictures and the players */
+    .end { position: relative; z-index: 1; padding: 89px 16px 96px; border-top: 1px solid var(--line); }      /* (the space between sections: see .tokens) */
+    .end:last-of-type { padding-bottom: 120px; }
+    @media (max-width: 720px) { .end { padding-top: 64px; padding-bottom: 68px; } .end:last-of-type { padding-bottom: 88px; } }
+    .end-inner { width: 100%; max-width: 1080px; margin: 0 auto; text-align: center; }
+    .end h2 { margin: 0 0 22px; font-size: clamp(1.7rem, 3.4vw, 2.5rem); font-weight: 700; line-height: 1.1; letter-spacing: -.03em; }
+    .end p { width: min(100%, var(--column)); margin: 0 auto; color: var(--muted); font-size: 1rem; line-height: 1.6; text-wrap: balance; }
+    .end .nb { white-space: nowrap; }
+    .bibtex { position: relative; width: min(100%, var(--column)); margin: 0 auto; text-align: left; }
+    .bibtex pre { margin: 0; padding: 18px 20px; border: 1px solid var(--line); border-radius: 3px; background: #f7f8fb; color: var(--ink); font: 400 .82rem/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .bibtex pre:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+    .bibtex code { font: inherit; }
+    .bibtex code span { display: inline-block; width: 100%; box-sizing: border-box; padding-left: 4ch; text-indent: -4ch; vertical-align: top; }      /* what does not fit goes on under its own line, set in */
+    .bibtex-copy { position: absolute; top: 10px; right: 10px; min-height: 32px; min-width: 68px; padding: 0 12px; border: 1px solid #ccd3e2; border-radius: 3px; background: #fff; color: var(--muted); font-family: inherit; font-size: .82rem; font-weight: 600; line-height: 1; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    .bibtex-copy:hover, .bibtex-copy:focus-visible { border-color: var(--navy); color: var(--navy); }
+    .bibtex-copy:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+    @media (max-width: 600px) { .end { padding-left: 12px; padding-right: 12px; } .bibtex pre { padding: 50px 14px 14px; font-size: clamp(.65rem, 3.1vw, .74rem); } }      /* a narrow window: the button above the entry, not over its first line */
+    /* ------------------------------------------------------------------ what is active vision (user, 26 Nov 2026)
+       A short account of active vision under the title, and the sections that follow in its terms, each a link to its section. */
+    .intro { position: relative; z-index: 1; padding: 89px 16px 93px; border-top: 1px solid var(--line); }      /* (the space between sections: see .tokens) */
+    .intro-inner { width: 100%; max-width: 1080px; margin: 0 auto; text-align: center; }
+    .intro h2 { margin: 0 0 22px; font-size: clamp(1.7rem, 3.4vw, 2.5rem); font-weight: 700; line-height: 1.1; letter-spacing: -.03em; }
+    .intro p { width: min(100%, var(--column)); margin: 0 auto; color: #3f4860; font-size: 1.08rem; line-height: 1.65; text-wrap: balance; }
+    .intro-map { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px 28px; width: min(100%, var(--column)); margin: 36px auto 0; padding: 0; list-style: none; text-align: left; }
+    .intro-map li { padding-top: 14px; border-top: 1px solid var(--line); }
+    .intro-map a { color: var(--navy); font-size: .98rem; font-weight: 600; line-height: 1.3; text-decoration: none; text-underline-offset: 3px; }
+    .intro-map a:hover, .intro-map a:focus-visible { text-decoration: underline; text-decoration-thickness: 1px; }
+    .intro-map a:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; border-radius: 2px; }
+    .intro-map span { display: block; margin-top: 6px; color: #3f4860; font-size: .9rem; line-height: 1.5; }
+    @media (max-width: 860px) { .intro-map { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 720px) { .intro { padding-top: 64px; padding-bottom: 65px; } }
+    @media (max-width: 600px) { .intro { padding-left: 12px; padding-right: 12px; } .intro p { font-size: 1rem; } }
+    @media (max-width: 520px) { .intro-map { grid-template-columns: minmax(0, 1fr); gap: 18px; } }
+    /* the brief version (index_brief.html): the sections' names alone, each centred under its line; the whole cell is the link */
+    .intro-links { text-align: center; }
+    .intro-links li { padding-top: 0; }
+    .intro-links a { display: block; padding: 14px 4px 2px; font-size: 1.02rem; }
+    @media (max-width: 860px) { .intro-links { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    @media (max-width: 720px) { .intro-links { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; margin-bottom: -3px; } }      /* (-3 px: the same space under it as under every section) */
+    /* ------------------------------------------------------------------ the Demonstrations as three sections (sections.html, sections.js)
+       Two of them as the Demonstrations' tabs were, without the tabs; the capabilities as one clip of four square panels (2120 x 512: 512 px
+       panels and gaps of 24 px), each named over it. */
+    .demos-labels.four { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.132%; }
+    .demos-screen.four { aspect-ratio: 2120 / 512; background: linear-gradient(90deg, #f1f2f6 24.151%, #fff 24.151% 25.283%, #f1f2f6 25.283% 49.434%, #fff 49.434% 50.566%, #f1f2f6 50.566% 74.717%, #fff 74.717% 75.849%, #f1f2f6 75.849%); }
+    .demos-screen.four i { width: 24.151%; right: auto; }
+    .demos-screen.four i:nth-of-type(2) { left: 25.283%; }
+    .demos-screen.four i:nth-of-type(3) { left: 50.566%; }
+    .demos-screen.four i:nth-of-type(4) { left: 75.849%; }
+    .demos-picks:empty { display: none; }
+    /* ------------------------------------------------------------------ the chart between the pictures (index_sections_mid.html)
+       The chart stands between the two pictures, narrow and as tall as they are, so that the pictures take the first screen's
+       height that the chart under them took. --row: the width of the pictures and the chart together, as much as leaves all of the title in the
+       window (the pictures 0.4 of it, the chart 0.2, two gaps of 28 px), at most 1240 px; the title is as wide as it is, at most as wide as on the
+       other pages. On a phone the chart stays under the pictures. */
+    :root { --row: max(560px, min(100vw - 32px, 1240px, (var(--vh) - 352px) * 2.04)); }
+    .title { font-size: calc(min(var(--row), var(--column)) / 11.72); }
+    .tokens-pair { grid-template-columns: minmax(0, 1fr) calc(var(--row) * .2) minmax(0, 1fr); gap: 0 28px; }
+    .tokens-pair > .tokens-chart { position: relative; flex: none; align-self: start; width: auto; height: calc(var(--row) * .4 - 28px); min-height: 0; max-height: none; margin: 0; }      /* (as tall as the pictures, its top and bottom with theirs) */
+    .tokens-pair > .legend { grid-column: 1 / -1; }
+    @media (max-width: 600px) {
+      :root { --row: max(240px, min(100vw * .86, (var(--vh) * .76 - 450px) * 1.7)); }
+      .title { font-size: calc(var(--row) / 11.72); }
+      .tokens-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 clamp(12px, 3.2vw, 40px); }
+      .tokens-pair > .tokens-chart { grid-column: 1 / -1; grid-row: 3; height: 160px; margin-top: 2px; }
+      .tokens-pair > .legend { grid-row: 2; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero" id="top">
+    <canvas id="hero-bg" aria-hidden="true"></canvas>
+    <div class="hero-inner">
+      <div class="hero-top">
+      <h1 class="title">Active Vision Transformers</h1>
+      <!-- The authors and affiliations (user, 21 Nov 2026). Keep them off any public copy during review. -->
+      <p class="authors">
+        <span><a href="https://nmjfry.github.io/" target="_blank" rel="noopener">Nicholas Fry</a><sup>1,*</sup></span>
+        <span><a href="https://www.shinjeongkim.com/" target="_blank" rel="noopener">Shinjeong Kim</a><sup>1,*</sup></span>
+        <span><a href="https://www.linkedin.com/in/maciej-lewandowski0/" target="_blank" rel="noopener">Maciej Lewandowski</a><sup>2</sup></span>
+        <span><a href="https://marwan99.github.io/" target="_blank" rel="noopener">Marwan Taher</a><sup>1</sup></span><br>
+        <span><a href="https://research.manchester.ac.uk/en/persons/p.dudek/" target="_blank" rel="noopener">Piotr Dudek</a><sup>2</sup></span>
+        <span><a href="https://www.doc.ic.ac.uk/~phjk/" target="_blank" rel="noopener">Paul H. J. Kelly</a><sup>1</sup></span>
+        <span><a href="https://www.doc.ic.ac.uk/~ajd/" target="_blank" rel="noopener">Andrew J. Davison</a><sup>1</sup></span>
+      </p>
+      <p class="affiliations">
+        <span><sup>1</sup>Imperial College London</span>
+        <span><sup>2</sup>The University of Manchester</span>
+      </p>
+      <p class="equal"><sup>*</sup>Equal contribution</p>
+      <div class="actions">
+        <!-- XXXX.XXXXX: the arXiv number, here and in the BibTeX entry (end/end.html) -->
+        <a class="pill primary" href="https://arxiv.org/abs/XXXX.XXXXX" target="_blank" rel="noopener">Paper</a>
+        <a class="pill" href="https://github.com/nmjfry/active-vision-transformers" target="_blank" rel="noopener" aria-label="Code on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>Code</a>
+        <a class="pill" href="https://youtu.be/8SmHFj2sOOQ" target="_blank" rel="noopener" aria-label="Video on YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8zM9.6 15.6V8.4l6.3 3.6z"/></svg>Video</a>
+        <a class="pill" href="https://huggingface.co/Small-ML/aViT" target="_blank" rel="noopener" aria-label="Models on Hugging Face"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M0.5 0.5h3v3h-3z M4.5 0.5h3v3h-3z M8.5 0.5h3v3h-3z M12.5 0.5h3v3h-3z M0.5 4.5h3v3h-3z M12.5 4.5h3v3h-3z M0.5 8.5h3v3h-3z M12.5 8.5h3v3h-3z M0.5 12.5h3v3h-3z M4.5 12.5h3v3h-3z M8.5 12.5h3v3h-3z M12.5 12.5h3v3h-3z M4.4 4.4h1.2v1.2h-1.2z M6.4 4.4h1.2v1.2h-1.2z M8.4 4.4h1.2v1.2h-1.2z M10.4 4.4h1.2v1.2h-1.2z M4.4 6.4h1.2v1.2h-1.2z M6.4 6.4h1.2v1.2h-1.2z M8.4 6.4h1.2v1.2h-1.2z M10.4 6.4h1.2v1.2h-1.2z M4.4 8.4h1.2v1.2h-1.2z M6.4 8.4h1.2v1.2h-1.2z M8.4 8.4h1.2v1.2h-1.2z M10.4 8.4h1.2v1.2h-1.2z M4.4 10.4h1.2v1.2h-1.2z M6.4 10.4h1.2v1.2h-1.2z M8.4 10.4h1.2v1.2h-1.2z M10.4 10.4h1.2v1.2h-1.2z"/></svg>Models</a>
+        <a class="pill" href="#citations">BibTeX</a>
+      </div>
+      <!-- the visual: the same picture as the tokens of the uniform grid and as those of one foveated glimpse, and the chart of the tokens against the picture's side -->
+      <div class="tokens-pair">
+        <figure>
+          <canvas id="tokens-grid" tabindex="0" role="img" aria-label="Rodin's Thinker cut into the uniform grid of 16 px tokens. Arrow keys move the fixation, plus and minus change the resolution, Enter held lets the tokens fall."></canvas>
+          <figcaption><b class="tokens-n"><span id="tokens-u">2,025</span><small>tokens</small></b><span class="tokens-l"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M0.5 0.5h3v3h-3z M4.5 0.5h3v3h-3z M8.5 0.5h3v3h-3z M12.5 0.5h3v3h-3z M0.5 4.5h3v3h-3z M4.5 4.5h3v3h-3z M8.5 4.5h3v3h-3z M12.5 4.5h3v3h-3z M0.5 8.5h3v3h-3z M4.5 8.5h3v3h-3z M8.5 8.5h3v3h-3z M12.5 8.5h3v3h-3z M0.5 12.5h3v3h-3z M4.5 12.5h3v3h-3z M8.5 12.5h3v3h-3z M12.5 12.5h3v3h-3z"/></svg>uniform grid</span></figcaption>
+        </figure>
+        <div class="tokens-chart"><canvas id="tokens-chart" tabindex="0" role="slider" aria-label="The picture's side in pixels" aria-valuemin="512" aria-valuemax="2880" aria-valuenow="720"></canvas></div>
+        <figure class="ours">
+          <canvas id="tokens-glimpse" tabindex="0" role="img" aria-label="The same picture cut into the tokens of one foveated glimpse at the pointer. Pressed, the tokens shrink to the size of the uniform grid's; held, they tremble and fall to the bottom of the frame, lie there a while and fly back. Arrow keys move the fixation, plus and minus change the resolution, Enter held lets the tokens fall."></canvas>
+          <figcaption><b class="tokens-n"><span id="tokens-n">108</span><small>tokens</small></b><span class="tokens-l"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M0.5 0.5h3v3h-3z M4.5 0.5h3v3h-3z M8.5 0.5h3v3h-3z M12.5 0.5h3v3h-3z M0.5 4.5h3v3h-3z M12.5 4.5h3v3h-3z M0.5 8.5h3v3h-3z M12.5 8.5h3v3h-3z M0.5 12.5h3v3h-3z M4.5 12.5h3v3h-3z M8.5 12.5h3v3h-3z M12.5 12.5h3v3h-3z M4.4 4.4h1.2v1.2h-1.2z M6.4 4.4h1.2v1.2h-1.2z M8.4 4.4h1.2v1.2h-1.2z M10.4 4.4h1.2v1.2h-1.2z M4.4 6.4h1.2v1.2h-1.2z M6.4 6.4h1.2v1.2h-1.2z M8.4 6.4h1.2v1.2h-1.2z M10.4 6.4h1.2v1.2h-1.2z M4.4 8.4h1.2v1.2h-1.2z M6.4 8.4h1.2v1.2h-1.2z M8.4 8.4h1.2v1.2h-1.2z M10.4 8.4h1.2v1.2h-1.2z M4.4 10.4h1.2v1.2h-1.2z M6.4 10.4h1.2v1.2h-1.2z M8.4 10.4h1.2v1.2h-1.2z M10.4 10.4h1.2v1.2h-1.2z"/></svg>one glimpse</span></figcaption>
+        </figure>
+        <ul class="legend" id="tokens-legend" aria-label="Token levels: box side"></ul>
+      </div>
+      </div>
+    </div>
+  </header>
+
+  <section class="intro" id="active-vision" aria-labelledby="intro-title">
+    <div class="intro-inner">
+      <h2 id="intro-title">What is an Active Vision Transformer?</h2>
+      <p>We show that any ViT can be taught to accumulate information from a series of foveated glimpses. Each glimpse is detailed at the point of fixation and coarse in the periphery.</p>
+      <nav aria-label="Sections">
+        <ol class="intro-map intro-links">
+          <li><a href="#top">Foveation</a></li>
+          <li><a href="#example">Example</a></li>
+          <li><a href="#method">Method</a></li>
+          <li><a href="#policies">Demonstrations</a></li>
+        </ol>
+      </nav>
+    </div>
+  </section>
+
+  <section class="method" id="example" aria-labelledby="example-title">
+    <div class="method-inner">
+      <h2 id="example-title">Accumulating information from glimpses</h2>
+      <p class="method-lede">Depth prediction</p>
+      <div class="method-player depth">
+        <div class="demos-stage" id="depth-stage">
+        <div class="demos-screen" id="depth-screen" tabindex="0" role="button" aria-label="Play or pause"><video class="on" id="depth-video" muted loop playsinline preload="none" tabindex="-1" poster="assets/method/depth_poster.webp" aria-label="A picture is cut into the tokens of a foveated glimpse, they go through the ViT, and its depth appears; a second and a third glimpse, at other places, make the depth sharper. Below: DINOv3-S takes 64 GFLOPs for a depth RMSE of 0.163. One glimpse takes 18 GFLOPs, 3.5&times; less compute, for 0.173; two take 36 for 0.166; three take 54 for 0.163: 15% less compute, quality matched."></video><span class="big" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3.5v17l15-8.5z"/></svg></span></div>
+        <div class="demos-bar">
+          <button type="button" id="depth-play" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4v16l13-8z"/></svg></button>
+          <input type="range" id="depth-seek" min="0" max="1000" value="0" step="1" aria-label="Position in the clip">
+          <span class="demos-time" id="depth-time"></span>
+          <button type="button" id="depth-full" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="method" id="method" aria-labelledby="method-title">
+    <div class="method-inner">
+      <h2 id="method-title">Method</h2>
+      <p class="method-lede">How do we give ViTs the capacity to do active vision?</p>
+      <div class="method-player">
+        <p class="method-steps" id="method-steps" aria-live="off"></p>
+        <div class="demos-stage" id="method-stage">
+        <div class="demos-screen" id="method-screen" tabindex="0" role="button" aria-label="Play or pause"><video class="on" id="method-video" muted loop playsinline preload="none" tabindex="-1" poster="assets/method/poster.webp" aria-label="Fine-tuning: the teacher ViT reads the whole picture as uniform patches and gives the target features; the student, with the teacher's weights at the start, reads foveated patches, updates the feature canvas by a read, an attention block and a write, and the loss between the canvas and the target supervises it."></video><span class="big" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3.5v17l15-8.5z"/></svg></span></div>
+        <div class="demos-bar">
+          <button type="button" id="method-play" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4v16l13-8z"/></svg></button>
+          <input type="range" id="method-seek" min="0" max="1000" value="0" step="1" aria-label="Position in the clip">
+          <span class="demos-time" id="method-time"></span>
+          <button type="button" id="method-full" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="demos" id="policies" aria-labelledby="policies-title">
+    <div class="demos-inner">
+      <h2 id="policies-title">Foveation policies</h2>
+      <p class="demos-lede">Our fine-tuning uses random glimpses, so any policy can be used at inference.</p>
+      <div class="demos-player">
+      <div class="demos-picks" id="policies-picks" role="tablist" aria-label="Clips"></div>
+      <div id="policies-panel" role="tabpanel">
+        <div class="demos-labels" aria-hidden="true"><span id="policies-left"></span><span id="policies-right"></span></div>
+        <div class="demos-stage" id="policies-stage">
+        <div class="demos-screen" id="policies-screen" tabindex="0" role="button" aria-label="Play or pause"><i aria-hidden="true"></i><i aria-hidden="true"></i><span class="big" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3.5v17l15-8.5z"/></svg></span></div>
+        <div class="demos-bar">
+          <button type="button" id="policies-play" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4v16l13-8z"/></svg></button>
+          <input type="range" id="policies-seek" min="0" max="1000" value="0" step="1" aria-label="Position in the clip">
+          <span class="demos-time" id="policies-time">0.0 / 0.0 s</span>
+          <button type="button" id="policies-full" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        </div>
+        </div>
+        <div class="demos-head"><span class="demos-title"><span class="demos-name" id="policies-name"></span><span class="demos-note" id="policies-note"></span></span><span class="demos-key"><i aria-hidden="true"></i>Fixation points</span></div>
+      </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="demos" id="capabilities" aria-labelledby="capabilities-title">
+    <div class="demos-inner">
+      <h2 id="capabilities-title">Capabilities</h2>
+      <p class="demos-lede">This technique can be applied to foundation models to solve a range of tasks.</p>
+      <div class="demos-player">
+        <div class="demos-labels four" aria-hidden="true"><span>Foveation</span><span>Features</span><span>Depth</span><span>Segmentation</span></div>
+        <div class="demos-stage" id="caps-stage">
+        <div class="demos-screen four" id="caps-screen" tabindex="0" role="button" aria-label="Play or pause"><video class="on" id="caps-video" muted loop playsinline preload="none" tabindex="-1" poster="assets/demos/posters/capabilities.webp" aria-label="One recording cut into foveated tokens and glimpses, beside the features, the depth and the segmentation read out of the same canvas."></video><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><span class="big" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3.5v17l15-8.5z"/></svg></span></div>
+        <div class="demos-bar">
+          <button type="button" id="caps-play" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4v16l13-8z"/></svg></button>
+          <input type="range" id="caps-seek" min="0" max="1000" value="0" step="1" aria-label="Position in the clip">
+          <span class="demos-time" id="caps-time">0.0 / 0.0 s</span>
+          <button type="button" id="caps-full" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        </div>
+        </div>
+        <div class="demos-head"><span class="demos-title"><span class="demos-name">Works for any downstream task</span></span><span class="demos-key"><i aria-hidden="true"></i>Fixation points</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="demos" id="models" aria-labelledby="models-title">
+    <div class="demos-inner">
+      <h2 id="models-title">Other models</h2>
+      <p class="demos-lede">We tested many different ViTs on a diverse set of tasks.</p>
+      <div class="demos-player">
+      <div class="demos-picks" id="models-picks" role="tablist" aria-label="Clips"></div>
+      <div id="models-panel" role="tabpanel">
+        <div class="demos-labels" aria-hidden="true"><span id="models-left"></span><span id="models-right"></span></div>
+        <div class="demos-stage" id="models-stage">
+        <div class="demos-screen" id="models-screen" tabindex="0" role="button" aria-label="Play or pause"><i aria-hidden="true"></i><i aria-hidden="true"></i><span class="big" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3.5v17l15-8.5z"/></svg></span></div>
+        <div class="demos-bar">
+          <button type="button" id="models-play" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4v16l13-8z"/></svg></button>
+          <input type="range" id="models-seek" min="0" max="1000" value="0" step="1" aria-label="Position in the clip">
+          <span class="demos-time" id="models-time">0.0 / 0.0 s</span>
+          <button type="button" id="models-full" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        </div>
+        </div>
+        <div class="demos-head"><span class="demos-title"><span class="demos-name" id="models-name"></span><span class="demos-note" id="models-note"></span></span><span class="demos-key"><i aria-hidden="true"></i>Fixation points</span></div>
+      </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="end" id="citations" aria-labelledby="citations-title">
+    <div class="end-inner">
+      <h2 id="citations-title">Citation</h2>
+      <div class="bibtex">
+        <button type="button" class="bibtex-copy" id="bibtex-copy" hidden>Copy</button>
+        <!-- XXXX.XXXXX: the arXiv number -->
+        <pre id="bibtex" tabindex="0" aria-label="BibTeX entry"><code><span>@article{fry2026active,</span>
+<span>  title={Active Vision Transformers},</span>
+<span>  author={Fry, Nicholas and Kim, Shinjeong and Lewandowski, Maciej and Taher, Marwan and Dudek, Piotr and Kelly, Paul H. J. and Davison, Andrew J.},</span>
+<span>  journal={arXiv preprint arXiv:XXXX.XXXXX},</span>
+<span>  year={2026}</span>
+<span>}</span></code></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="end" id="acknowledgements" aria-labelledby="acknowledgements-title">
+    <div class="end-inner">
+      <h2 id="acknowledgements-title">Acknowledgements</h2>
+      <p>This research was funded by the EPSRC <span class="nb">On-Sensor</span> Computer Vision grant (<span class="nb">EP/Y020499/1</span>, <span class="nb">EP/Y023048/1</span>) and used the resources of the <span class="nb">Isambard-AI</span> National AI Research Resource (AIRR).</p>
+    </div>
+  </section>
+
+  <script>
+    // The title's background. Every cell is a square: root squares of a few sizes on a coarse lattice, flush with the window's edges, the left
+    // half and the right half each its own (a narrow window: one sheet across), some of them cut into smaller squares once. Each number at
+    // random stays with its square, so that the arrangement is always the same; which squares are coloured, and with what, is kept for the
+    // arrangement a usual window gives (PINS: the index of the colour, -1: none), elsewhere chosen as it was. The lines and the colours fall
+    // off towards the middle and keep off the text. Below the title the squares and lines that reach its lower edge run on and fade out, beside
+    // what follows, unless what follows begins with a line (index.html): there it stops. When the page opens the lines are drawn from the edges inwards, then the colours come.
+    (() => {
+      const SEED = 59907, SIZE = 480, SPLIT = 0.5, CLEAR = 0.6, REACH = 0.8, HALO = 40;      // the largest square (px), how often one is cut, the empty width, the full colour after (of the rest), the distance from the text (px)
+      const COLS = ["#32519b", "#e8765b", "#9dafd4", "#f6ad40", "#d4b2c8"], OFTEN = [4, 4, 3, 3, 2], STRENGTH = 0.33, DENSITY = 0.3, BIG = 0.2, APART = 0.8, TINTS = ["#f4f2ea", "#eceff4", "#f7f6f1", "#e9e8e3"], TINT = 0.25;      // the colours, how often each, how strong, the share of the area, more of the larger squares, kept apart; off-white squares
+      const LINE = 5, VARY = 0.4, FINE = 0.4, INK = "#14161c", INK_A = 0.52, ENTER = 3.6, NARROW = 760;      // the lines: px, how uneven, how much thinner in a cut square, colour, opacity; the opening (s); a narrow window (px)
+      const PINS = { 20703057: 1, 64070089: 0, 245876114: -1, 267410907: -1, 363541625: -1, 494038882: -1, 569161685: -1, 583989186: -1,
+        714378977: -1, 735414972: -1, 863044062: 0, 865227621: 2, 868660669: -1, 1136567467: 4, 1138878657: -1, 1160095675: 1,
+        1357986742: 2, 1526537904: -1, 1634745053: -1, 2103927000: -1, 2147204874: -1, 2479935019: 3, 2596353774: -1, 2661618467: 3,
+        2777770726: -1, 3131848351: 4, 3161612664: -1, 3243132982: -1, 3243711173: -1, 3329155891: 3, 3406719865: -1, 3436904651: -1,
+        3597028370: -1, 3784387550: -1, 3988567595: -1, 4077076988: 0, 4121455653: -1, 4230049924: -1, 4239720763: 3 };
+      const BARE = [2479935019, 735414972];      // without off-white too
+      const hero = document.getElementById("top"), cv = document.getElementById("hero-bg"), ctx = cv.getContext("2d"), calm = matchMedia("(prefers-reduced-motion: reduce)");
+      const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+      const mixh = (a, b) => { let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul((b + 0x7f4a7c15) | 0, 0xc2b2ae35); h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; h = Math.imul(h, 0x297a2d39); h ^= h >>> 15; return h >>> 0; };
+      const rnd = (id, k) => mixh(id, k) / 4294967296;           // a number at random that stays with a square
+      let W = 0, H = 0, D = 0, dpr = 1, roots = [], rootLines = [], rects = [], medianS = 1;
+      const narrow = () => W < NARROW, small = () => narrow() ? 0.55 : 1;      // a narrow window: one sheet, seen above and below the title, of smaller squares and thinner lines
+      const thick = (id, k, depth) => LINE * small() * Math.pow(1 - 0.6 * FINE, depth) * (1 + VARY * (rnd(id, k) * 2 - 1) * 0.9);
+
+      // ---- the arrangement
+      const EPS = 0.02, near = (a, b) => Math.abs(a - b) < EPS;
+      function euclid(out, x, y, w, h) {                         // a rectangle by squares: the largest that fit along it, then the rest the same way
+        if (w < EPS || h < EPS) return;
+        if (w >= h - EPS) { const n = Math.floor(w / h + 1e-6); for (let i = 0; i < n; i++) out.push([x + i * h, y, h]); euclid(out, x + n * h, y, w - n * h, h); }
+        else { const n = Math.floor(h / w + 1e-6); for (let i = 0; i < n; i++) out.push([x, y + i * w, w]); euclid(out, x, y + n * w, w, h - n * w); }
+      }
+      function segments(sq, x0, y0, x1, y1) {                    // the longest straight lines along the squares' sides, those on the bounds left out
+        const M = [new Map(), new Map()], add = (m, at, a, b) => { const k = Math.round(at * 16); if (!m.has(k)) m.set(k, { at, iv: [] }); m.get(k).iv.push([a, b]); }, out = [];
+        for (const [x, y, s] of sq) { add(M[0], x, y, y + s); add(M[0], x + s, y, y + s); add(M[1], y, x, x + s); add(M[1], y + s, x, x + s); }
+        M.forEach((m, h) => { const lo = h ? y0 : x0, hi = h ? y1 : x1;
+          for (const { at, iv } of m.values()) { if (at < lo + 0.5 || at > hi - 0.5) continue; iv.sort((p, q) => p[0] - q[0]); let c = null; for (const [a, b] of iv) { if (c && a <= c.b + 0.1) c.b = Math.max(c.b, b); else { c = { v: !h, at, a, b }; out.push(c); } } } });
+        return out;
+      }
+      const node = (x, y, s, id, depth, side) => ({ x, y, s, id, depth, side, kids: null, cuts: null, on: 0, lat: 0, bare: false }), RATIOS = [[3, 1], [2, 1], [3, 2], [1, 1], [3, 1], [2, 1]];
+      function divide(n) {                                       // the squares a square is cut into, and the lines of the cut
+        const [a, b] = (n.s < 150 ? RATIOS.slice(1, 4) : RATIOS)[Math.floor(rnd(n.id, 31) * (n.s < 150 ? 3 : RATIOS.length))], U = a + b, sq = [[0, 0, a], [a, a, b]]; euclid(sq, a, 0, b, a); euclid(sq, 0, a, a, b);
+        const fx = (rnd(n.id, 32) < 0.5) !== (n.side === "r"), fy = rnd(n.id, 33) < 0.5, u = n.s / U, at = sq.map(([x, y, s]) => [n.x + (fx ? U - x - s : x) * u, n.y + (fy ? U - y - s : y) * u, s * u]);
+        n.cuts = segments(at, n.x, n.y, n.x + n.s, n.y + n.s).sort((p, q) => (q.b - q.a) - (p.b - p.a));
+        n.cuts.forEach((c, i) => { const rel = c.v ? Math.round((c.at - n.x) / u * 8) : 4096 + Math.round((c.at - n.y) / u * 8); c.th = thick(n.id, 200 + i * 7 + (rel % 5), n.depth + 1); c.back = rnd(n.id, 300 + i) < 0.5; });
+        n.kids = at.map(([x, y, s], i) => node(x, y, s, mixh(n.id, 100 + i), n.depth + 1, n.side));
+      }
+      function fitRows(r0) {                                     // for one sheet: the number of rows near r0 at which whole cells fit the width best
+        let best = r0, cost = 1e9; for (let r = Math.max(1, Math.floor(r0 * 0.7)); r <= Math.ceil(r0 * 1.35) + 1; r++) { const q = W / (H / r / 3), c = (Math.ceil(q - 0.004) - q) * 0.6 + Math.abs(r - r0) / r0; if (c < cost) { cost = c; best = r; } } return best;
+      }
+      function arrange() {
+        const half = W / 2, one = narrow(), r0 = Math.max(1, Math.round(H / (SIZE * small()))), rows = one ? fitRows(r0) : r0, u = H / rows / 3, cells = rows * 3, cols = Math.ceil((one ? W : half) / u - 0.004), ox = one ? (W - cols * u) / 2 : 0; roots = []; rootLines = [];
+        for (const side of one ? ["all"] : ["l", "r"]) {         // squares of two or three sizes on the lattice, so that no line runs at the same spacing all the way
+          const sid = mixh(SEED, { l: 1, r: 2, all: 3 }[side]), used = new Uint8Array(cells * cols), own = [];
+          const fits = (c, r, k) => { if (c + k > cols + (one ? 0 : 2) || r + k > cells) return false; for (let j = r; j < r + k; j++) for (let i = c; i < Math.min(cols, c + k); i++) if (used[j * cols + i]) return false; return true; };
+          for (let c = 0; c < cols; c++) for (let r = 0; r < cells; r++) { if (used[r * cols + c]) continue;
+            const h = mixh(mixh(sid, 70 + c), r), ks = [4, 3, 2, 1].filter((k) => fits(c, r, k)), w = ks.map((k) => [0, 0.14, 0.5, 0.4, 0.1][k]); let q = rnd(h, 71) * w.reduce((m, v) => m + v, 0), k = 1; for (let i = 0; i < ks.length; i++) if ((q -= w[i]) < 0) { k = ks[i]; break; }
+            for (let j = r; j < r + k; j++) for (let i = c; i < Math.min(cols, c + k); i++) used[j * cols + i] = 1;
+            const s = k * u, x = side === "r" ? W - c * u - s : c * u + ox; if (one || (side === "r" ? x + s > half + 1 : x < half - 1)) own.push(node(x, r * u, s, h, k >= 3 ? 0 : k === 2 ? 1 : 2, side)); }
+          for (const c of segments(own.map((n) => [n.x, n.y, n.s]), 0, 0, W, H)) {      // the lines between them
+            if (c.v && (side === "l" ? c.at > half - 2 : side === "r" && c.at < half + 2)) continue;
+            c.th = thick(mixh(SEED, 400 + (c.v ? 0 : 1)), Math.round(((c.v && side === "l" ? W - c.at : c.at) + (side === "l" ? 5000 : 0)) * 4), 0); c.back = side === "r" || (c.v && rnd(SEED, Math.round(c.at)) < 0.5); c.side = side; rootLines.push(c); }
+          roots.push(...own);
+        }
+        const a = roots.map((n) => n.s).sort((p, q) => p - q); medianS = (a[a.length >> 1] || 1) * 0.6;
+        for (const n of roots) if (n.depth < 1 && n.s > 84 * small() && rnd(n.id, 21) < clamp(SPLIT * 1.15, 0, 1)) divide(n);
+        colour();
+      }
+      const leaves = () => roots.flatMap((n) => n.kids || [n]);
+      const touch = (a, b) => { const ox = Math.min(a.x + a.s, b.x + b.s) - Math.max(a.x, b.x), oy = Math.min(a.y + a.s, b.y + b.s) - Math.max(a.y, b.y); return (ox > 0.5 && oy > -0.5 && oy < 0.5) || (oy > 0.5 && ox > -0.5 && ox < 0.5); };
+      // Which squares are coloured, and with what. Each side by three bands of distance from the middle, in each the squares in a weighted
+      // random order until the share of the band's area is reached; a square takes the colour furthest behind its share of the coloured
+      // area, and none of a touching square's.
+      const bandOf = (n) => { const t = narrow() ? Math.abs(clamp(n.y + n.s / 2, 0, H) - H / 2) / (H / 2) : Math.abs(clamp(n.x + n.s / 2, 0, W) - W / 2) / (W / 2); return t > 0.8 ? 0 : t > 0.55 ? 1 : 2; };
+      function colour() {
+        const all = leaves(), nbs = new Map(all.map((n) => [n, all.filter((m) => m !== n && touch(n, m))])), groups = new Map();
+        for (const n of all) { const k = (n.side === "all" ? n.x + n.s / 2 < W / 2 : n.side === "l") ? 1 : 2; if (!groups.has(k)) groups.set(k, [[], [], []]); groups.get(k)[bandOf(n)].push(n); }
+        for (const bands of groups.values()) { const have = COLS.map(() => 0), total = OFTEN.reduce((m, v) => m + v, 0); let lit = 0;
+          for (const L of bands) { const key = new Map(L.map((n) => [n, -Math.log(1 - rnd(n.id, 5) * 0.9999) / Math.pow(n.s / medianS, 1 + BIG * 3)])), quota = DENSITY * L.reduce((m, n) => m + n.s * n.s, 0); L.sort((p, q) => key.get(p) - key.get(q)); let area = 0;
+            for (const n of L) { const a = n.s * n.s; if (area >= quota - 1) break; if (area + a > quota * 1.25 && area > 0) continue; const nb = nbs.get(n).filter((m) => m.on); if (nb.length && rnd(n.id, 7) < APART) continue;
+              let c = -1, best = -1e9; COLS.forEach((_, i) => { if (nb.some((m) => m.lat === i)) return; const v = OFTEN[i] / total - have[i] / Math.max(1, lit) + (rnd(n.id, 60 + i) - 0.5) * 0.3; if (v > best) { best = v; c = i; } }); if (c < 0) continue; n.on = 1; n.lat = c; area += a; have[c] += a; lit += a; } } }
+        const has = all.filter((n) => n.id in PINS); if (has.length < all.length * 0.5) return;      // (another arrangement: a window of other proportions)
+        for (const n of has) { n.on = PINS[n.id] < 0 ? 0 : 1; if (n.on) n.lat = PINS[n.id]; n.bare = BARE.includes(n.id); }
+        for (const n of all) if (!(n.id in PINS) && n.on && nbs.get(n).some((m) => m.on && m.lat === n.lat)) n.on = 0;
+      }
+
+      // ---- what is seen of it: 0 in the empty middle and over the text, 1 where everything is there
+      function env(x, at) {
+        const y = Math.min(at, H), below = at <= H ? 1 : 1 - smooth(0, D, at - H);      // (below the title: as at its lower edge, less and less)
+        const c = (narrow() ? H : W) / 2 * CLEAR, d = Math.abs(narrow() ? y - H / 2 : x - W / 2) - c, reach = (narrow() ? H : W) / 2 - c; let m = 1e9;
+        for (const r of rects) { const dx = Math.max(r.l - x, 0, x - r.r), dy = Math.max(r.t - at, 0, at - r.b); m = Math.min(m, Math.hypot(dx, dy)); }
+        return clamp(d / Math.max(20, reach * REACH), 0, 1) * smooth(0, HALO * 2, m) * below;
+      }
+      const STEP = 6, canvas = () => document.createElement("canvas"), lineMask = canvas(), cover = canvas();      // the lines' mask, and the ground laid over the colours
+      function reveal() {
+        const w = Math.ceil(W / STEP) + 1, h = Math.ceil((H + D) / STEP) + 1, gs = [lineMask, cover].map((c) => { c.width = w; c.height = h; return c.getContext("2d"); }), [a, b] = gs.map((g) => g.createImageData(w, h));
+        for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = (j * w + i) * 4, e = env(i * STEP, j * STEP); a.data[o + 3] = Math.round(255 * e); b.data[o] = b.data[o + 1] = b.data[o + 2] = 255; b.data[o + 3] = Math.round(255 * (1 - e)); }
+        gs[0].putImageData(a, 0, 0); gs[1].putImageData(b, 0, 0);
+      }
+      function measure() {                                       // where the text stands, and what follows
+        const o = hero.getBoundingClientRect(), add = (r) => { if (r.width > 2 && r.height > 2) rects.push({ l: r.left - o.left, r: r.right - o.left, t: r.top - o.top + Math.min(10, r.height * 0.14), b: r.bottom - o.top - Math.min(10, r.height * 0.14) }); }; rects = [];
+        document.querySelectorAll("#top .title, #top .authors, #top .affiliations, #top .equal").forEach((e) => { const g = document.createRange(); g.selectNodeContents(e); for (const r of g.getClientRects()) add(r); }); hero.querySelectorAll(".actions > *").forEach((e) => add(e.getBoundingClientRect()));
+        document.querySelectorAll(".tokens-pair, .legend li, .tokens-chart").forEach((e) => add(e.getBoundingClientRect()));
+      }
+
+      // ---- the drawing: the colours on one layer, the lines on another at full strength, their opacity once at the end, so that nothing is
+      // darker where two lines cross or a line lies on a colour (no colour under the lines)
+      const LF = canvas(), LL = canvas(), F = LF.getContext("2d"), L = LL.getContext("2d"), snap = (v) => Math.round(v * dpr) / dpr; let clock = 0;
+      const entered = (x, k) => calm.matches ? 1 : smooth(0, 1, (clock - (1 - Math.abs(x - W / 2) / (W / 2)) * 1.1 - k) / 0.9);      // the opening: from the edges inwards, k s later
+      function bar(c, p) { if (p <= 0) return; const end = c.v && c.b > H - 0.5 ? H + D : c.b, l = (end - c.a) * p, a = c.back ? end - l : c.a, b = c.back ? end : c.a + l; if (b - a < 0.2) return; const w = Math.max(1 / dpr, snap(c.th)), q = snap(c.at - w / 2); if (c.v) L.fillRect(q, a, w, b - a); else L.fillRect(a, q, b - a, w); }
+      function square(n, col, a) {
+        if (a <= 0.003) return; F.globalAlpha = a; F.fillStyle = col; const x = snap(n.x), y = snap(n.y), w = snap(n.x + n.s) - x, e = snap(n.y + n.s); F.fillRect(x, y, w, e - y); if (n.y + n.s < H - 0.5) return;
+        const l = Math.min(D, n.s), g = F.createLinearGradient(0, e, 0, e + l); g.addColorStop(0, col); g.addColorStop(1, col + "00"); F.fillStyle = g; F.fillRect(x, e, w, l);      // (a colour that runs on below the title is gone within a square's side)
+      }
+      function leaf(n) {
+        if (n.side === "l" ? n.x >= W / 2 : n.side === "r" && n.x + n.s <= W / 2) return; const e = entered(n.x + n.s / 2, 0.8); if (e <= 0.003) return;
+        if (!n.bare && rnd(n.id, 9) < TINT) square(n, TINTS[Math.floor(rnd(n.id, 10) * TINTS.length)], e); if (n.on) square(n, COLS[n.lat], e * STRENGTH);
+      }
+      function draw() {
+        for (const g of [F, L]) { g.setTransform(dpr, 0, 0, dpr, 0, 0); g.globalCompositeOperation = "source-over"; g.globalAlpha = 1; g.clearRect(0, 0, W, H + D); } F.fillStyle = "#ffffff"; F.fillRect(0, 0, W, H + D);
+        for (const side of narrow() ? ["all"] : ["l", "r"]) {
+          for (const g of [F, L]) { g.save(); g.beginPath(); g.rect(side === "r" ? W / 2 : 0, 0, side === "all" ? W : W / 2, H + D); g.clip(); }
+          const own = roots.filter((n) => n.side === side); for (const n of own) (n.kids || [n]).forEach(leaf); L.globalAlpha = 1; L.fillStyle = INK;
+          for (const c of rootLines) if (c.side === side) bar(c, entered(c.v ? c.at : side === "l" ? W * 0.2 : W * 0.8, 0));
+          for (const n of own) if (n.kids) for (const c of n.cuts) bar(c, entered(c.v ? c.at : (c.a + c.b) / 2, 0.35));
+          F.restore(); L.restore();
+        }
+        F.globalAlpha = L.globalAlpha = 1; F.globalCompositeOperation = "destination-out"; F.drawImage(LL, 0, 0, W, H + D); F.globalCompositeOperation = "source-over"; L.globalCompositeOperation = "destination-in";
+        for (const [g, m] of [[F, cover], [L, lineMask]]) g.drawImage(m, -STEP / 2, -STEP / 2, m.width * STEP, m.height * STEP);
+        ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.globalAlpha = 1; ctx.drawImage(LF, 0, 0); ctx.globalAlpha = INK_A; ctx.drawImage(LL, 0, 0); ctx.globalAlpha = 1;
+      }
+      let raf = 0, last = 0, seen = true;
+      const kick = () => { if (!raf && seen) { last = performance.now(); raf = requestAnimationFrame(frame); } };
+      function frame(now) { raf = 0; const opening = !calm.matches && clock < ENTER; if (opening) clock += Math.min(0.05, (now - last) / 1000); last = now; draw(); if (opening && seen) raf = requestAnimationFrame(frame); }
+      function fit() {                                         // the size, and how far below the title it runs: not past the line over the next section
+        const w = hero.clientWidth, h = hero.clientHeight, d = Math.min(2, devicePixelRatio || 1), next = hero.nextElementSibling, room = next && parseFloat(getComputedStyle(next).borderTopWidth) > 0 ? next.getBoundingClientRect().top - hero.getBoundingClientRect().bottom : Infinity;
+        const dd = Math.max(0, Math.min(Math.round(h * (w < NARROW ? 0.16 : 0.32)), Math.floor(room))); if (w === W && h === H && d === dpr && dd === D) return false; W = w; H = h; dpr = d; D = dd; cv.style.height = H + D + "px"; for (const c of [cv, LF, LL]) { c.width = Math.round(W * dpr); c.height = Math.round((H + D) * dpr); } return true; }
+      const again = () => { if (fit()) { measure(); reveal(); arrange(); kick(); return; } const was = JSON.stringify(rects); measure(); if (JSON.stringify(rects) !== was) { reveal(); kick(); } };      // the text is measured again once its fonts are there (and the room under the title)
+      fit(); measure(); reveal(); arrange(); kick();
+      new ResizeObserver(() => { if (fit()) { measure(); reveal(); arrange(); kick(); } }).observe(hero);
+      const next = document.getElementById("tokens"); if (next) new ResizeObserver(again).observe(next);
+      new IntersectionObserver((es) => { seen = es[es.length - 1].isIntersecting; if (seen) kick(); }).observe(hero);
+      if (document.fonts) { document.fonts.ready.then(again); document.fonts.addEventListener("loadingdone", again); } addEventListener("load", again);
+    })();
+  </script>
+
+  <script>
+    // The same picture as the tokens of the uniform grid (16 px tokens) and as those of one glimpse, at a resolution. The glimpse's boxes are
+    // the model's pattern for one fixation: levels [side, reach] in the picture at that resolution, each level's boxes filling the square ring
+    // out to its reach, boxes outside the picture left out; further levels, of boxes half as wide as the field so far and doubling it, are
+    // added while the pattern does not reach the picture's far edges. The fixation follows the pointer over either picture. A press shrinks
+    // the glimpse's tokens where they are to the size of the uniform grid's; let go, they spring back. Held past a point they tremble and fall,
+    // let go or not, lie at the bottom of the frame beside the full one for a while and fly back to their boxes. The wheel over a picture and the pointer in the
+    // chart change the resolution. Without the pointer it looks around by itself, at one resolution after another; now and then its tokens
+    // shrink and tremble and spring back (they fall only when someone holds them). Until someone has used it, every third time a pointer drawn
+    // on the glimpse shows how, beginning with the first: it moves and the glimpse follows, it clicks and holds and the tokens shrink, it turns
+    // the wheel and the resolution changes (on a touch screen a fingertip, without the wheel).
+    (() => {
+      const SZ = 720, T = 16, S0 = 512, S1 = 2880, TOP = 34000;      // the picture's px, a token's px, the chart's sides and its top
+      const BASE = [[16, 32], [32, 64], [64, 192], [96, 384], [128, 640]];
+      const COLS = ["#8ecbff", "#c7a6ff", "#ff8fa3", "#ffb86b", "#ffe66d", "#9fdcab"], NAVY = "#32519b", GREY = "#8b93a7", INK = "#161d33", MUTED = "#5d6476", AXIS = "#b3bbcc";
+      const LOOKS = [[250, 95], [250, 155], [430, 95], [320, 258], [110, 450], [235, 410], [390, 520], [430, 650], [661, 623], [556, 107], [690, 290]], SIDES = [1440, 1024, 2048, 720];      // what it looks at by itself, and the resolutions it goes through
+      const GLIDE = 1100, REST = 1430, FALL = 1000, LIE = 1300, BACK = 750;      // ms: from one fixation to the next, resting there by itself; falling, lying there once let go, flying back
+      const SHRINK = 0.14, TAU = 0.11, PERIOD = 0.4, SETTLE = 0.9;      // s: the press, and the damped spring when it is let go
+      const SHAKE = 3.4, TURN = 0.2;                             // the trembling at the strength 1: px of the picture, radians
+      // How long a press is held before the fall (ms); how strong the trembling is and when it starts (% of the hold): as left by the sliders
+      // of the page they were chosen with, where the browser lets one page read what another kept
+      const kept = (key, v, most) => { try { const k = localStorage.getItem(key); return k != null && Number.isFinite(+k) ? Math.min(most, Math.max(0, +k)) : v; } catch (e) { return v; } };
+      const HOLD = 500, POWER = kept("glimpse-drop-power", 1, 3), START = kept("glimpse-drop-start", 30, 100);
+
+      const $ = (id) => document.getElementById(id), still = !!window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, u) => a + (b - a) * u, colour = (lv) => COLS[Math.min(lv, COLS.length - 1)];
+      const inOut = (u) => { u = clamp(u, 0, 1); return u < 0.5 ? 4 * u * u * u : 1 - (2 - 2 * u) ** 3 / 2; }, outCubic = (u) => 1 - (1 - clamp(u, 0, 1)) ** 3, outBack = (u) => { const w = clamp(u, 0, 1) - 1; return 1 + 2.5 * w ** 3 + 1.5 * w ** 2; };
+      const fmt = (n) => Math.round(n).toLocaleString("en-US"), times = (x) => (x < 9.95 ? x.toFixed(1) : String(Math.round(x))) + "×", uni = (q) => (q / T) ** 2;
+      const canvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+      const say = (id) => { const el = $(id); let was = null; return (t) => { if (t !== was) { was = t; el.textContent = t; } }; }, sayU = say("tokens-u"), sayN = say("tokens-n");
+
+      // ---- the pattern
+      const cache = new Map();
+      function offsets(pat) {                                    // the boxes of one fixation, relative to it, for a list of levels
+        const key = pat.join(" "); if (cache.has(key)) return cache.get(key); const out = []; let inner = 0;
+        pat.forEach(([s, h], lv) => { const g = Math.round(2 * h / s);
+          for (let r = 0; r < g; r++) for (let c = 0; c < g; c++) { const dx = -h + s * c, dy = -h + s * r; if (!(inner && dx >= -inner && dx + s <= inner && dy >= -inner && dy + s <= inner)) out.push({ dx, dy, s, lv }); }
+          inner = h; });
+        cache.set(key, out); return out;
+      }
+      function glimpse(fix, side) {                              // the boxes of one glimpse of the picture at side x side px, in the picture's own pixels, finest first
+        const z = side / SZ, fx = clamp(Math.round(fix[0] * z), 0, side - 1), fy = clamp(Math.round(fix[1] * z), 0, side - 1), need = Math.max(fx, side - fx, fy, side - fy), pat = BASE.map((l) => l.slice()), B = [];
+        while (pat.length < 8 && pat[pat.length - 1][1] < need) { const h = pat[pat.length - 1][1]; pat.push([h / 2, 2 * h]); }
+        for (const o of offsets(pat)) { const x = fx + o.dx, y = fy + o.dy; if (x >= side || y >= side || x + o.s <= 0 || y + o.s <= 0) continue;
+          const b = { x: x / z, y: y / z, s: o.s / z, lv: o.lv, px: o.s }; b.cx = (Math.max(b.x, 0) + Math.min(b.x + b.s, SZ)) / 2; b.cy = (Math.max(b.y, 0) + Math.min(b.y + b.s, SZ)) / 2; B.push(b); }      // (cx, cy: the middle of its part of the picture)
+        return B;
+      }
+
+      // ---- the picture, and the picture halved again and again (so that every browser filters a large box down to its token cleanly)
+      const img = new Image(), mips = []; let ready = false;
+      function part(g, x, y, w, h, X, Y, W, H) { const m = clamp(Math.floor(Math.log2(Math.max(1, w / W)) + 1e-6), 0, 4), q = 1 / (1 << m); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"; g.drawImage(mips[m], x * q, y * q, w * q, h * q, X, Y, W, H); }
+      const PER = 32, atlas = canvas(T * PER, T), ag = atlas.getContext("2d");
+      function fill(B) {                                         // each box's 16 x 16 token (outside the picture it stays empty; a token pixel partly outside is drawn whole)
+        const rows = Math.ceil(B.length / PER); if (atlas.height < T * rows) atlas.height = T * rows; ag.clearRect(0, 0, atlas.width, atlas.height);
+        B.forEach((b, i) => { const ax = Math.max(b.x, 0), ay = Math.max(b.y, 0), bx = Math.min(b.x + b.s, SZ), by = Math.min(b.y + b.s, SZ), q = T / b.s, e = 1e-6; if (bx <= ax || by <= ay) return;
+          const x0 = Math.floor((ax - b.x) * q + e), y0 = Math.floor((ay - b.y) * q + e), x1 = Math.ceil((bx - b.x) * q - e), y1 = Math.ceil((by - b.y) * q - e); part(ag, ax, ay, bx - ax, by - ay, T * (i % PER) + x0, T * Math.floor(i / PER) + y0, x1 - x0, y1 - y0); });
+      }
+      const gap = (full, u) => Math.min(2.4 * u, 0.055 * full), edge = (full, u) => Math.min(1.25 * u, 0.075 * full);      // the white gap round a token and its outline
+      function piece(ctx, i, x, y, Z, a, lv, u) {                // token i about (x, y), Z wide, turned by a
+        ctx.imageSmoothingEnabled = false; ctx.strokeStyle = colour(lv); const lw = ctx.lineWidth = edge(Z, u); if (a) { ctx.save(); ctx.translate(x, y); ctx.rotate(a); x = y = 0; }
+        ctx.drawImage(atlas, T * (i % PER), T * Math.floor(i / PER), T, T, x - Z / 2, y - Z / 2, Z, Z); ctx.strokeRect(x - Z / 2 + lw / 2, y - Z / 2 + lw / 2, Z - lw, Z - lw); if (a) ctx.restore();
+      }
+      let low = null;
+      function grid(ctx, W, u, side) {                           // the uniform grid: the picture at side x side px, its tokens' outlines, then the gaps over them
+        if (side < SZ) { if (!low || low.width !== side) { low = canvas(side, side); part(low.getContext("2d"), 0, 0, SZ, SZ, 0, 0, side, side); } ctx.imageSmoothingEnabled = false; ctx.drawImage(low, 0, 0, W, W); }
+        else { ctx.imageSmoothingEnabled = true; ctx.drawImage(mips[0], 0, 0, W, W); }
+        const n = side / T, c = W / n, d = gap(c, u), lw = edge(c - 2 * d, u), lines = (off, w, col) => { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); for (let i = 0; i <= n; i++) for (const o of off) { const v = i * c + o; ctx.moveTo(v, 0); ctx.lineTo(v, W); ctx.moveTo(0, v); ctx.lineTo(W, v); } ctx.stroke(); };
+        lines([-(d + lw / 2), d + lw / 2], lw, COLS[0]); lines([0], 2 * d, "#fff");
+      }
+
+      // ---- the press (down, up: when it began and ended, -1: not; v: 0 at rest, 1 shrunk, below 0 overshooting) and the trembling
+      const Q = { down: -1, up: -1, from: 0, v: 0 }, press = (now) => { Q.down = now; Q.up = -1; Q.from = Q.v; }, release = (now) => { if (Q.down >= 0 && Q.up < 0) Q.up = now; }, shrink = (now) => lerp(Q.from, 1, outCubic((now - Q.down) / 1000 / SHRINK));
+      function squeeze(now) {
+        if (Q.down < 0) return 0; if ((now - Q.down) / 1000 < SHRINK) return shrink(now); if (Q.up < 0) return 1;
+        const u = (now - Math.max(Q.up, Q.down + 1000 * SHRINK)) / 1000; if (u > SETTLE) { Q.down = -1; return 0; } return Math.exp(-u / TAU) * Math.cos(2 * Math.PI * u / PERIOD);
+      }
+      const phases = Array.from({ length: 512 }, () => Math.random() * 6.28);
+      function strength(now) {                                   // from its start a little at once, then growing until the fall; let go, it dies away
+        if (Q.down < 0 || still) return 0; const end = Q.up < 0 ? now : Q.up, t0 = HOLD * START / 100, t = end - Q.down - t0, all = HOLD - t0; if (t <= 0 || all <= 0) return 0;
+        return POWER * Math.min(1, t / 80) * (0.28 + 0.72 * Math.min(1, t / all) ** 2) * (Q.up < 0 ? 1 : Math.exp(-(now - Q.up) / 45));
+      }
+      function shake(i, now) { const w = now * 0.00628, f = phases[i], q = phases[(i * 7 + 13) % phases.length]; return [(Math.sin(15.1 * w + f) + 0.6 * Math.sin(22.3 * w + q)) / 1.6, (Math.sin(16.7 * w + q) + 0.6 * Math.sin(24.1 * w + 2 * f)) / 1.6, Math.sin(13.3 * w + f + q)]; }      // one token's shift, -1 to 1 both ways, and turn
+      function tumble(bodies, dt, R) {                           // one step of the fall, in the picture's pixels: the tokens as discs that do not overlap, in the frame
+        for (const o of bodies) { o.vy += 2900 * dt; o.px = o.x; o.py = o.y; o.was = o.vy; o.x += o.vx * dt; o.y += o.vy * dt; o.low = false; }
+        for (let it = 0; it < 5; it++) for (let i = 0; i < bodies.length; i++) { const p = bodies[i];
+          for (let j = i + 1; j < bodies.length; j++) { const q = bodies[j], dx = q.x - p.x, dy = q.y - p.y; if (Math.abs(dx) >= 2 * R || Math.abs(dy) >= 2 * R) continue; const d2 = dx * dx + dy * dy; if (d2 >= 4 * R * R) continue;
+            const d = Math.sqrt(d2) || 1e-3, m = (2 * R - d) / 2, nx = d2 ? dx / d : Math.random() - 0.5, ny = d2 ? dy / d : -0.5; p.x -= nx * m; p.y -= ny * m; q.x += nx * m; q.y += ny * m; if (ny > 0.4) p.low = true; if (ny < -0.4) q.low = true; }
+          p.x = clamp(p.x, R, SZ - R); if (p.y > SZ - R) { p.y = SZ - R; p.low = true; } if (p.y < R) p.y = R; }
+        for (const o of bodies) { o.vx = clamp((o.x - o.px) / dt, -1300, 1300); o.vy = clamp((o.y - o.py) / dt, -1100, 2600); if (o.low) { if (o.was > 420 && o.vy > -50) o.vy = -0.26 * o.was; o.vx *= 0.93; } o.vx *= 0.998;
+          const slow = Math.hypot(o.vx, o.vy) < 90 && o.low; o.va = slow ? 0 : lerp(o.va, o.low ? o.vx / R * 0.7 : o.va, 0.1); o.a += o.va * dt; if (o.low) { const q = Math.PI / 2; o.a += (Math.round(o.a / q) * q - o.a) * (1 - Math.exp(-dt * (slow ? 14 : 3))); } }
+      }
+
+      // ---- the state: home (the pictures), fall (held past the point: falling and lying), back (flying back)
+      const cg = $("tokens-grid"), cf = $("tokens-glimpse"), cc = $("tokens-chart"), legend = $("tokens-legend");
+      let phase = "home", since = 0, side = 720, B = [], bodies = [], fallX = SZ / 2, acc = 0, held = false, letGo = 0, auto = false, demo = false, over = false, inChart = false, drag = false, idle = performance.now() + 4200, tween = null, turn = 0;
+      let fix = [252, 112], shown = fix.slice(), look = null;      // the fixation, as shown, and the glide to the next
+      const hold = () => { look = null; };
+      function glide(now) { if (!look || over) return false; const u = (now - look.t0) / GLIDE; if (u >= 1) { fix = look.to; look = null; return false; } const e = 0.5 - 0.5 * Math.cos(Math.PI * u); fix = [lerp(look.from[0], look.to[0], e), lerp(look.from[1], look.to[1], e)]; return true; }
+      function lookOn(now) { let p = LOOKS[0]; for (let i = 0; i < 12; i++) { p = LOOKS[Math.floor(Math.random() * LOOKS.length)]; if (Math.hypot(p[0] - fix[0], p[1] - fix[1]) > 160) break; }
+        look = { from: fix.slice(), to: p.map((v) => clamp(v + (Math.random() - 0.5) * 40, 0, SZ - 1)), t0: now }; }
+      const set = (p, now) => { phase = p; since = now; }, resize = (v) => { side = T * Math.round(clamp(v, S0, S1) / T); tween = null; };
+      function fall(now) {
+        const q = strength(now), k = SZ / side; set("fall", now); acc = 0; tween = null; fallX = fix[0];      // (k: a token of the one size is 16 k px of the picture)
+        bodies = B.map((b, i) => { const j = shake(i, now); return { b, x: b.cx + SHAKE * k * q * j[0], y: b.cy + SHAKE * k * q * j[1], vx: (Math.random() - 0.5) * 120, vy: -Math.random() * 90, a: TURN * q * j[2], va: (Math.random() - 0.5) * 7 }; });
+      }
+      function restore(now) { const w = 2 * Math.PI; for (const o of bodies) { o.sx = o.x; o.sy = o.y; o.sa = ((o.a % w) + w) % w; if (o.sa > Math.PI) o.sa -= w; } set("back", now); }
+      function home(now) { set("home", now); Q.down = -1; Q.v = 0; idle = now + 3000; hold(); if (held) press(now); }
+      // The guide (ms from its start): the pointer comes at the fixation, moves and the glimpse follows; it presses and lets go before the fall;
+      // it turns the wheel and the resolution changes; it goes. The pointer is drawn at the fixation it leads (fix), the glimpse follows it.
+      const G = { IN: 350, GO: 450, PRESS: 2000, WHEEL: 3250, ZOOM: 3500, OUT: 5000, END: 5400 }, touchy = !!window.matchMedia && matchMedia("(hover: none)").matches;
+      const EVERY = 2;                                           // self-runs without the pointer between two with it
+      let guide = null, touched = false, runs = EVERY;
+      function guiding(now) {
+        const t = now - guide.t0, g = guide;
+        if (!g.went && t >= G.GO) { g.went = true; look = { from: fix.slice(), to: [390, 520], t0: now }; }
+        if (!g.pressed && t >= G.PRESS) { g.pressed = true; g.rel = Math.max(160, Math.min(HOLD - 60, 650)); press(now); }
+        if (g.pressed && !g.let && t >= G.PRESS + g.rel) { g.let = true; release(now); }
+        if (!g.zoomed && t >= G.ZOOM) { g.zoomed = true; tween = { a: side, b: side < 1100 ? 1440 : 720, t0: now }; }
+        if (t >= G.END) { guide = null; idle = now + REST; }
+      }
+      function pointer(ctx, u, k, now) {                         // the guide's pointer (or fingertip) at the fixation it leads, pressing, and its wheel
+        const t = now - guide.t0, a = Math.min(clamp(t / G.IN, 0, 1), clamp((G.END - t) / (G.END - G.OUT), 0, 1)); if (a <= 0) return; const x = fix[0] * k, y = fix[1] * k, g = guide;
+        const down = g.pressed && t < G.PRESS + g.rel + 120 ? Math.min(clamp((t - G.PRESS) / 80, 0, 1), clamp((G.PRESS + g.rel + 120 - t) / 120, 0, 1)) : 0, r = clamp((t - G.PRESS) / 480, 0, 1);
+        ctx.save(); ctx.globalAlpha = a;
+        if (g.pressed && r < 1) { ctx.beginPath(); ctx.arc(x, y, (9 + 26 * outCubic(r)) * u, 0, 7); ctx.strokeStyle = `rgba(50,81,155,${0.9 * (1 - r)})`; ctx.lineWidth = 2.8 * u; ctx.stroke(); }      // the click's ring
+        if (touchy) { ctx.beginPath(); ctx.arc(x, y, (12 - 2.5 * down) * u, 0, 7); ctx.fillStyle = "rgba(22,29,51,.26)"; ctx.fill(); ctx.lineWidth = 2 * u; ctx.strokeStyle = "rgba(255,255,255,.95)"; ctx.stroke(); ctx.restore(); return; }
+        const z = (1.55 - 0.22 * down) * u; ctx.translate(x, y); ctx.scale(z, z); ctx.beginPath(); [[0, 0], [0, 17], [4.4, 13], [7.6, 19.8], [10.5, 18.5], [7.4, 11.9], [13, 11.9]].forEach(([px, py], i) => ctx[i ? "lineTo" : "moveTo"](px, py)); ctx.closePath();
+        ctx.lineJoin = "round"; ctx.lineWidth = 1.6; ctx.strokeStyle = "#fff"; ctx.fillStyle = INK; ctx.fill(); ctx.stroke(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+        const w = Math.min(clamp((t - G.WHEEL) / 250, 0, 1), clamp((G.OUT - t) / 250, 0, 1));      // the wheel: a mouse beside the pointer, its wheel rolling up, an arrow over it
+        if (w > 0) { ctx.globalAlpha = a * w; const mx = x + 36 * u, my = y + 42 * u, mw = 19 * u, mh = 29 * u; ctx.lineWidth = 1.6 * u; ctx.strokeStyle = INK; ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(mx - mw / 2, my - mh / 2, mw, mh, 9.5 * u) : ctx.rect(mx - mw / 2, my - mh / 2, mw, mh); ctx.fill(); ctx.stroke();
+          const q = ((t - G.WHEEL) / 420) % 1, wy = my - 3 * u - 7 * u * q; ctx.beginPath(); ctx.moveTo(mx, my - mh / 2); ctx.lineTo(mx, my - 3 * u); ctx.globalAlpha = a * w * 0.35; ctx.stroke(); ctx.globalAlpha = a * w * (1 - q); ctx.beginPath(); ctx.moveTo(mx, wy); ctx.lineTo(mx, wy - 4.5 * u); ctx.lineWidth = 3.2 * u; ctx.lineCap = "round"; ctx.stroke();
+          ctx.globalAlpha = a * w; ctx.lineWidth = 2.2 * u; ctx.beginPath(); ctx.moveTo(mx - 5 * u, my - mh / 2 - 6 * u); ctx.lineTo(mx, my - mh / 2 - 11 * u); ctx.lineTo(mx + 5 * u, my - mh / 2 - 6 * u); ctx.stroke(); }
+        ctx.restore();
+      }
+      function moveOn(now) { lookOn(now); tween = { a: side, b: SIDES[turn++ % SIDES.length], t0: now + 150 }; idle = tween.t0 + 1200 + REST; }      // by itself: another fixation, at another resolution
+
+      // ---- the drawing
+      function fit(cv) { const r = cv.getBoundingClientRect(), u = Math.min(3, window.devicePixelRatio || 1), W = Math.max(1, Math.round(r.width * u)), H = Math.max(1, Math.round(r.height * u)), ctx = cv.getContext("2d"); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } return { ctx, W, H, u, k: W / SZ }; }
+      const blank = (v) => { v.ctx.setTransform(1, 0, 0, 1, 0, 0); v.ctx.globalAlpha = 1; v.ctx.fillStyle = "#fff"; v.ctx.fillRect(0, 0, v.W, v.H); };
+      let gridKey = "", legendKey = "";
+      function drawGrid() { const v = fit(cg), key = `${v.W} ${side}`; if (key === gridKey) return; gridKey = key; blank(v); grid(v.ctx, v.W, v.u, side); }
+      function drawGlimpse(now, dt) {
+        const v = fit(cf), { ctx, W, u, k } = v, cell = W * T / side, ZF = cell - 2 * gap(cell, u); blank(v);      // (ZF: a token of the one size, as drawn)
+        if (phase === "home") {
+          const q = Q.v, tr = strength(now), sh = SHAKE * tr * W / side;
+          for (let i = B.length - 1; i >= 0; i--) { const b = B[i], full = b.s * k, j = tr > 0.01 ? shake(i, now) : [0, 0, 0]; piece(ctx, i, lerp(b.x * k + full / 2, b.cx * k, q) + sh * j[0], lerp(b.y * k + full / 2, b.cy * k, q) + sh * j[1], lerp(full - 2 * gap(full, u), ZF, q), TURN * tr * j[2], b.lv, u); }
+          const x = shown[0] * k, y = shown[1] * k; ctx.beginPath(); ctx.arc(x, y, 8.5 * u, 0, 7); ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.fill(); ctx.lineWidth = 2.4 * u; ctx.strokeStyle = NAVY; ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, 2.8 * u, 0, 7); ctx.fillStyle = NAVY; ctx.fill();
+          if (guide) pointer(ctx, u, k, now);
+        } else if (phase === "fall") {
+          acc = Math.min(0.05, acc + dt); for (; acc >= 1 / 180; acc -= 1 / 180) tumble(bodies, 1 / 180, 0.54 * T * SZ / side); const q = shrink(now);
+          for (let i = bodies.length - 1; i >= 0; i--) { const o = bodies[i], b = o.b, full = b.s * k; piece(ctx, i, o.x * k + (b.x + b.s / 2 - b.cx) * k * (1 - q), o.y * k + (b.y + b.s / 2 - b.cy) * k * (1 - q), lerp(full - 2 * gap(full, u), ZF, q), o.a, b.lv, u); }
+          fewer(ctx, W, u, clamp((now - since - 650) / 350, 0, 1));
+        } else {
+          const q = clamp((now - since) / BACK, 0, 1), e = outBack(q);
+          for (let i = bodies.length - 1; i >= 0; i--) { const o = bodies[i], b = o.b, full = b.s * k; piece(ctx, i, lerp(o.sx * k, (b.x + b.s / 2) * k, e), lerp(o.sy * k, (b.y + b.s / 2) * k, e), lerp(ZF, full - 2 * gap(full, u), e), lerp(o.sa, 0, outCubic(q)), b.lv, u); }
+          fewer(ctx, W, u, 1 - clamp((now - since) / 220, 0, 1));
+        }
+      }
+      // Over the fallen tokens: a dashed line as high as they would come packed (the frame, up to its top, holds the uniform grid's), and an
+      // arrow from the top down to it with how many times fewer they are; it comes once they have fallen and goes as they fly back
+      function fewer(ctx, W, u, a) {
+        if (a <= 0 || !B.length) return; const U = uni(side), n = B.length, y = W * (1 - n / U), h = 7 * u; ctx.save(); ctx.globalAlpha = a; ctx.lineCap = "round";
+        ctx.setLineDash([6 * u, 5 * u]); ctx.strokeStyle = NAVY; ctx.lineWidth = 1.6 * u; ctx.beginPath(); ctx.moveTo(4 * u, y); ctx.lineTo(W - 4 * u, y); ctx.stroke(); ctx.setLineDash([]);
+        const small = W / u < 300, big = font(700, small ? 15 : 20, u), sub = font(500, small ? 11 : 14, u), t = times(U / n), rest = " fewer tokens"; ctx.font = big; const w1 = ctx.measureText(t).width; ctx.font = sub; const tw = w1 + ctx.measureText(rest).width, ty = (6 * u + y) / 2 + (small ? 5 : 7) * u;
+        const x = clamp(fallX * W / SZ, 10 * u, W - 10 * u), right = x + 10 * u + tw <= W - 4 * u, left = x - 10 * u - tw >= 4 * u;      // the arrow where it was pressed; its words beside it where they fit
+        ctx.strokeStyle = INK; ctx.lineWidth = 1.6 * u; ctx.beginPath(); ctx.moveTo(x, 6 * u); ctx.lineTo(x, y - 5 * u); ctx.moveTo(x - h * 0.6, 6 * u + h); ctx.lineTo(x, 6 * u); ctx.lineTo(x + h * 0.6, 6 * u + h); ctx.moveTo(x - h * 0.6, y - 5 * u - h); ctx.lineTo(x, y - 5 * u); ctx.lineTo(x + h * 0.6, y - 5 * u - h); ctx.stroke();
+        ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.lineWidth = 5 * u; ctx.strokeStyle = "rgba(255,255,255,.92)"; ctx.lineJoin = "round";
+        const tx = right ? x + 10 * u : left ? x - 10 * u - tw : clamp(x - tw / 2, 4 * u, W - 4 * u - tw);      // (on neither side: over the arrow, which the words' white edge breaks)
+        for (const [f, s, px, col] of [[big, t, tx, INK], [sub, rest, tx + w1, MUTED]]) { ctx.font = f; ctx.strokeText(s, px, ty); ctx.fillStyle = col; ctx.fillText(s, px, ty); }
+        ctx.restore();
+      }
+      let ours = { key: "", v: [] };
+      function count(q) {                                        // the glimpse's tokens at a side q px, at the fixation shown
+        const key = shown.map(Math.round).join(); if (ours.key !== key) { ours = { key, v: [] }; for (let v = S0; v <= S1; v += T) ours.v.push(glimpse(shown, v).length); }
+        const w = clamp((q - S0) / T, 0, ours.v.length - 1), i = Math.floor(w); return lerp(ours.v[i], ours.v[Math.min(i + 1, ours.v.length - 1)], w - i);
+      }
+      const font = (w, px, u) => `${w} ${px * u}px "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif`, plot = (W, H, u) => { const small = W / u < 560; return { small, x: (small ? 34 : 44) * u, y: 30 * u, w: W - ((small ? 34 : 44) + (small ? 12 : 104)) * u, h: H - 74 * u }; };      // (room above for the tokens' axis name, and under the ticks for the pixels')
+      let tag = null;                                            // where "N x fewer tokens" is, beside the line
+      function drawChart(dt) {                                   // both curves and, at the resolution, the line between them; true while the words beside it glide
+        const v = fit(cc), { ctx, W, H, u } = v, { small, x: x0, y: y1, w, h } = plot(W, H, u), y0 = y1 + h, X = (q) => x0 + (q - S0) / (S1 - S0) * w, Y = (n) => y0 - n / TOP * h; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.clearRect(0, 0, W, H);      // (no ground of its own: the chart stands on the page)
+        const x = X(side), Us = uni(side), ns = count(side), yu = Y(Us), at = clamp(x, x0 + 12 * u, W - 24 * u);
+        ctx.textBaseline = "middle"; ctx.lineWidth = u; ctx.lineCap = "butt"; ctx.font = font(500, small ? 9.5 : 11.5, u);
+        // the axes: the counts up the left with a tick at each, the sides along the bottom; no lines across the plot
+        const ax = Math.round(x0) + 0.5, ay = Math.round(y0) + 0.5, tick = (small ? 3 : 4) * u; ctx.strokeStyle = AXIS; ctx.beginPath(); ctx.moveTo(ax, y1); ctx.lineTo(ax, ay); ctx.lineTo(x0 + w, ay); ctx.stroke();
+        for (const n of [0, 10000, 20000, 30000]) { const y = Math.round(Y(n)) + 0.5; if (n) { ctx.beginPath(); ctx.moveTo(ax - tick, y); ctx.lineTo(ax, y); ctx.stroke(); } ctx.fillStyle = MUTED; ctx.textAlign = "right"; ctx.fillText(n ? n / 1000 + "K" : "0", x0 - (small ? 6 : 8) * u, y); }
+        ctx.textAlign = "center"; for (const q of small ? [512, 1536, 2560] : [512, 1024, 1536, 2048, 2560]) if (Math.abs(X(q) - at) > 42 * u) ctx.fillText(fmt(q), X(q), y0 + 15 * u);
+        ctx.fillStyle = INK; ctx.font = font(600, small ? 10 : 12, u); ctx.textAlign = "left"; ctx.fillText("Tokens", x0 - (small ? 30 : 40) * u, y1 - 18 * u);      // the axes' names: over the counts, and under the sides, in the middle
+        ctx.textAlign = "center"; ctx.fillText("Pixels", x0 + w / 2, y0 + 33 * u);
+        ctx.font = font(500, small ? 9.5 : 11.5, u);
+        ctx.lineWidth = 2 * u; ctx.lineJoin = "round"; ctx.lineCap = "round"; for (const [f, col] of [[uni, GREY], [count, NAVY]]) { ctx.strokeStyle = col; ctx.beginPath(); for (let q = S0; q <= S1; q += T) ctx[q === S0 ? "moveTo" : "lineTo"](X(q), Y(f(q))); ctx.stroke(); }
+        // the curves' names: at their ends where there is room, else as a key in the upper left corner, which the curves leave free
+        ctx.font = font(600, small ? 10 : 12, u); ctx.textAlign = "left"; const names = [], name = (t, nx, ny, col) => { ctx.lineWidth = 4 * u; ctx.strokeStyle = "rgba(255,255,255,.92)"; ctx.strokeText(t, nx, ny); ctx.fillStyle = col; ctx.fillText(t, nx, ny); names.push([nx, nx + ctx.measureText(t).width, ny - 8 * u, ny + 8 * u]); };
+        ctx.lineCap = "butt"; if (small) [["Uniform grid", GREY], ["One glimpse", NAVY]].forEach(([t, col], r) => { const ny = y1 + (9 + 14 * r) * u; name(t, x0 + 28 * u, ny, col); ctx.strokeStyle = col; ctx.lineWidth = 2 * u; ctx.beginPath(); ctx.moveTo(x0 + 10 * u, ny); ctx.lineTo(x0 + 22 * u, ny); ctx.stroke(); });
+        else { name("Uniform grid", x0 + w + 10 * u, Y(uni(S1)), GREY); name("One glimpse", x0 + w + 10 * u, Y(count(S1)) - 3 * u, NAVY); }      // (each in its line's colour)
+        // the line: as high as the uniform grid's tokens are many, and the glimpse's, a dot at each, the side under it; nothing above the upper dot
+        for (const [n, col, lw] of [[Us, GREY, 3], [ns, NAVY, 3.6]]) { ctx.strokeStyle = col; ctx.lineWidth = lw * u; ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, Y(n)); ctx.stroke(); }
+        for (const [n, col] of [[Us, GREY], [ns, NAVY]]) { ctx.beginPath(); ctx.arc(x, Y(n), 7 * u, 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); ctx.beginPath(); ctx.arc(x, Y(n), 5 * u, 0, 7); ctx.fillStyle = col; ctx.fill(); }
+        ctx.font = font(700, small ? 10 : 12, u); ctx.textAlign = "center"; ctx.fillStyle = INK; ctx.fillText(fmt(side) + " px", at, y0 + 15 * u);
+        // how many times fewer, beside the line: by its middle where it is long enough, on the right if it can, else where it keeps clear of
+        // the curves, their names and the canvas's edge; it glides from one place to the next
+        const big = font(700, small ? 13 : 17, u), sub = font(500, small ? 10.5 : 13, u), t = times(Us / ns), rest = " fewer tokens"; ctx.textAlign = "left"; ctx.font = big; const w1 = ctx.measureText(t).width; ctx.font = sub; const tw = w1 + ctx.measureText(rest).width, th = (small ? 13 : 17) * u, off = 11 * u, inv = (px) => S0 + (px - x0) / w * (S1 - S0);
+        const clear = ([dx, y]) => { const a = x + dx, b = a + tw, t0 = y - th / 2 - 4 * u, t1 = y + th / 2 + 4 * u; if (a < 2 * u || b > W - 2 * u || t0 < y1 - 12 * u || t1 > y0 - 2 * u || names.some((n) => a < n[1] + 6 * u && b > n[0] - 6 * u && t0 < n[3] && t1 > n[2])) return false;
+          for (let px = a - 3 * u; px <= b + 3 * u; px += 4 * u) { const q = inv(px); if (q < S0 || q > S1) continue; const yc = Y(uni(q)), yn = Y(count(q)); if ((yc > t0 && yc < t1) || (yn > t0 && yn < t1)) return false; } return true; };
+        const mid = (yu + y0) / 2, places = [[off, mid], [off, Y(uni(Math.min(S1, inv(x + off + tw)))) - th / 2 - 8 * u], [-off - tw, yu - th / 2 - 6 * u], [-off - tw, mid], [-off - tw, (yu + 2 * y0) / 3], [off, y1 + th / 2]];
+        const inner = tag && (tag.i === 0 || tag.i === 3), long = y0 - yu > (inner ? 2 * th + 4 * u : 2.4 * th + 6 * u); let i = (long ? [0, 3, 4, 1, 2, 5] : [1, 2, 5, 0, 3, 4]).find((o) => clear(places[o])); if (tag && !long && !inner && clear(places[tag.i])) i = tag.i; if (i == null) i = tag ? tag.i : 1;
+        const [dx, dy] = places[i], e = 1 - Math.exp(-dt * 16); tag = tag && tag.W === W ? { i, W, dx: lerp(tag.dx, dx, e), y: lerp(tag.y, dy, e) } : { i, W, dx, y: dy };
+        const tx = x + tag.dx, ty = tag.y + 0.36 * th; ctx.textBaseline = "alphabetic"; ctx.lineWidth = 4 * u; ctx.strokeStyle = "rgba(255,255,255,.92)"; for (const [f, s, px, col] of [[big, t, tx, INK], [sub, rest, tx + w1, MUTED]]) { ctx.font = f; ctx.strokeText(s, px, ty); ctx.fillStyle = col; ctx.fillText(s, px, ty); }
+        cc.setAttribute("aria-valuenow", side); cc.setAttribute("aria-valuetext", `${side} px: uniform grid ${Us} tokens, one glimpse ${Math.round(ns)}`);
+        return Math.abs(tag.dx - dx) + Math.abs(tag.y - dy) > 0.5;
+      }
+      function draw(now, dt) {                                   // true: go on at the next frame; a number: the ms until there may be something to do
+        if (phase === "home") {
+          const moving = glide(now), e = 1 - Math.exp(-dt * 26); shown = [lerp(shown[0], fix[0], e), lerp(shown[1], fix[1], e)]; if (Math.hypot(shown[0] - fix[0], shown[1] - fix[1]) < 0.4) shown = fix.slice();
+          if (tween) { const q = clamp((now - tween.t0) / 1200, 0, 1); side = T * Math.round(lerp(tween.a, tween.b, inOut(q)) / T); if (q >= 1) tween = null; }
+          B = glimpse(shown, side); fill(B); Q.v = squeeze(now);
+          // by itself: after a while it presses, lets go when the tokens would fall and, once they are back, moves on (demo: from letting go to
+          // moving on); it gives way to the pointer
+          const free = !over && !inChart && !held && !drag && !still && !tween && !moving;
+          if (over || inChart || held || drag) { touched = true; if (guide) { guide = null; release(now); } }      // (someone is here: no more guides)
+          if (guide) guiding(now);
+          else if (auto && !free) { auto = false; release(now); idle = now + 2200; } else if (!free || demo) idle = Math.max(idle, now + 900); else if (!auto && now > idle) { if (!touched && runs >= EVERY) { runs = 0; guide = { t0: now }; } else { runs++; auto = true; press(now); } }
+          if (Q.down >= 0 && Q.up < 0 && now - Q.down >= HOLD) { if (auto) { auto = false; demo = true; release(now); } else if (guide) release(now); else fall(now); }
+          if (demo && Q.down < 0) { demo = false; if (free) moveOn(now); }
+        } else if (phase === "fall") { if (!held && now - Math.max(since + FALL, letGo) >= LIE) restore(now); }
+        else if (now - since >= BACK) { home(now); B = glimpse(shown, side); fill(B); }
+        drawGrid(); drawGlimpse(now, dt); const gliding = drawChart(dt); sayU(fmt(uni(side))); sayN(fmt(B.length));
+        const used = [...new Map(B.map((b) => [b.lv, b.px]))].sort((a, b) => a[0] - b[0]), key = used.join(" "); if (key !== legendKey) { legendKey = key; legend.innerHTML = used.map(([lv, px]) => `<li><i style="border-color:${colour(lv)}"></i>${px} px</li>`).join(""); }
+        return phase !== "home" || gliding || Q.down >= 0 || tween || look || guide || shown[0] !== fix[0] || shown[1] !== fix[1] ? true : over || inChart || still ? 0 : 40;
+      }
+      let queued = false, timer = 0, last = 0, seen = !("IntersectionObserver" in window);
+      function frame() { queued = false; if (!ready) return; const now = performance.now(), dt = Math.min(0.04, (now - last) / 1000); last = now; const next = draw(now, dt); clearTimeout(timer); if (next === true) later(); else if (next > 0) timer = setTimeout(later, next); }
+      function later() { if (!queued && seen) { queued = true; requestAnimationFrame(frame); } }
+      if ("IntersectionObserver" in window) { const on = new Set(), io = new IntersectionObserver((es) => { const was = seen; es.forEach((e) => on[e.isIntersecting ? "add" : "delete"](e.target)); seen = on.size > 0; if (seen && !was) idle = Math.max(idle, performance.now() + 1800); later(); }); [cg, cf, cc].forEach((c) => io.observe(c)); }      // (nothing is drawn while all three are off the screen)
+      if ("ResizeObserver" in window) { const ro = new ResizeObserver(later); [cg, cf, cc].forEach((c) => ro.observe(c)); } else addEventListener("resize", later);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(later);
+
+      // ---- the pointer, the wheel and the keys
+      // The pictures stand in the middle of the first screen: the wheel over them changes the resolution only when the pointer has just been
+      // moved there (or the wheel has just been doing so), else it scrolls the page as anywhere
+      let movedAt = -1e9, wheeledAt = -1e9, scrolledAt = -1e9, px = null, py = null, onPicture = false;
+      addEventListener("pointermove", (e) => { if (e.pointerType !== "mouse") return; if (px !== null && (e.clientX !== px || e.clientY !== py)) { movedAt = performance.now(); onPicture = e.target === cg || e.target === cf; } px = e.clientX; py = e.clientY; }, true);
+      addEventListener("scroll", () => { scrolledAt = performance.now(); }, { passive: true });
+      const meant = () => { const now = performance.now(), yes = now - wheeledAt < 700 || (onPicture && now - movedAt < 1500 && now - scrolledAt > 500); if (yes) wheeledAt = now; return yes; };
+      let touch = 0, wheel = 0; const nowhere = () => { over = false; inChart = false; drag = false; if (phase !== "home") fix = shown.slice(); hold(); later(); }, rest = (ms) => { clearTimeout(touch); touch = setTimeout(() => { if (!held && !drag) nowhere(); }, ms); };
+      for (const cv of [cg, cf]) {
+        const at = (e) => { const r = cv.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width * SZ, 0, SZ - 1), clamp((e.clientY - r.top) / r.height * SZ, 0, SZ - 1)]; }, take = (p) => { clearTimeout(touch); over = true; fix = p; hold(); later(); };
+        cv.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || e.buttons) take(at(e)); });
+        cv.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && !held) nowhere(); });
+        cv.addEventListener("pointerdown", (e) => { if (e.button > 0) return; take(at(e)); held = true; auto = demo = false; if (phase !== "fall") press(performance.now()); if (e.pointerType === "mouse") try { cv.setPointerCapture(e.pointerId); } catch (x) { /* not captured */ } });
+        cv.addEventListener("contextmenu", (e) => { if (held) e.preventDefault(); });
+        cv.addEventListener("wheel", (e) => { if (!meant()) return; e.preventDefault(); if (phase !== "home") return; take(at(e)); wheel -= 1.6 * (e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 600 : e.deltaY); const d = T * Math.trunc(wheel / T); if (d) { wheel -= d; resize(side + d); } }, { passive: false });
+        cv.addEventListener("keydown", (e) => { const mv = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] }[e.key], z = { "+": 2, "=": 2, "-": -2, _: -2 }[e.key];
+          if (mv) { if (phase === "home") { take([clamp(fix[0] + mv[0], 0, SZ - 1), clamp(fix[1] + mv[1], 0, SZ - 1)]); rest(2500); } } else if (z) { if (phase === "home") { resize(side + z * T); take(fix.slice()); rest(2500); } }
+          else if (e.key === "Enter" || e.key === " ") { if (!e.repeat) { take(fix.slice()); held = true; auto = demo = false; if (phase !== "fall") press(performance.now()); } } else return; e.preventDefault(); });
+        cv.addEventListener("keyup", (e) => { if ((e.key === "Enter" || e.key === " ") && held) { held = false; letGo = performance.now(); release(letGo); rest(2200); later(); } });
+      }
+      const sideAt = (e) => { const r = cc.getBoundingClientRect(), p = plot(r.width, r.height, 1); resize(lerp(S0, S1, clamp((e.clientX - r.left - p.x) / p.w, 0, 1))); later(); };
+      cc.addEventListener("pointermove", (e) => { if (e.pointerType !== "mouse" && !e.buttons) return; clearTimeout(touch); inChart = true; if (phase === "home") sideAt(e); else later(); });
+      cc.addEventListener("pointerdown", (e) => { if (e.button > 0) return; clearTimeout(touch); inChart = drag = true; if (phase === "home") sideAt(e); try { cc.setPointerCapture(e.pointerId); } catch (x) { /* not captured */ } });
+      cc.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && !drag) nowhere(); });
+      cc.addEventListener("keydown", (e) => { const q = { ArrowRight: 1, ArrowUp: 1, PageUp: 8, ArrowLeft: -1, ArrowDown: -1, PageDown: -8 }[e.key]; if (!q) return; e.preventDefault(); if (phase === "home") { resize(side + 2 * q * T); inChart = true; rest(2500); later(); } });
+      function up(e) {                                           // let go anywhere
+        drag = false; if (held) { held = false; letGo = performance.now(); release(letGo); } if (e.pointerType && e.pointerType !== "mouse") { rest(2200); return later(); }
+        if (e.type === "blur") return nowhere(); const on = [cg, cf, cc].some((c) => { const r = c.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; }); if (!on) nowhere(); else later();
+      }
+      for (const ev of ["pointerup", "pointercancel", "blur"]) addEventListener(ev, up);
+
+      img.onload = () => { for (let m = 0, s = SZ; m <= 4; m++, s /= 2) { const c = canvas(s, s), g = c.getContext("2d"); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"; g.drawImage(m ? mips[m - 1] : img, 0, 0, s, s); mips.push(c); } ready = true; later(); };
+      img.src = "assets/glimpse_rodin.webp";
+      window.__tokens = (o) => { if (o) { if (o.touched != null) touched = o.touched; if (o.side) resize(o.side); if (o.fix) { fix = o.fix.slice(); hold(); } if (o.idle) idle = performance.now() + o.idle; later(); } return { guide: guide ? Math.round(performance.now() - guide.t0) : -1, touched, runs, phase, side, n: B.length, u: uni(side), v: +Q.v.toFixed(3), amp: +strength(performance.now()).toFixed(2), held, over, inChart, out: bodies.filter((b) => b.x < 0 || b.x > SZ || b.y < 0 || b.y > SZ).length, hold: HOLD, power: POWER, start: START, legend: [...legend.children].map((l) => l.textContent).join(" "), tag: tag && tag.i }; };      // for checks
+    })();
+  </script>
+  <script>
+    // Method: two clips, each with the Demonstrations' player. A clip is loaded a little before it is seen and plays by itself while it is in the
+    // window, unless the reader's system asks for reduced motion. onTime(seconds) is called as it goes.
+    const clipPlayer = (id, src, length, onTime) => {
+      const $ = (n) => document.getElementById(`${id}-${n}`), v = $("video"), screen = $("screen"), stage = $("stage"), seek = $("seek"), calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4v16l13-8z"/></svg>', PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
+      let inView = false, wanted = !calm.matches, dragging = false, tick = 0, loaded = false, shown = "";
+      const load = () => { if (loaded) return; loaded = true; v.muted = true; v.preload = "auto"; v.src = src; };
+      function paint() {                                         // the bar's state from the video's
+        const d = v.duration || length, run = !v.paused, mark = run ? PAUSE : PLAY; if (mark !== shown) { shown = mark; $("play").innerHTML = mark; $("play").setAttribute("aria-label", run ? "Pause" : "Play"); } screen.classList.toggle("stopped", !run && !wanted);
+        if (!dragging) seek.value = Math.round(v.currentTime / d * 1000); seek.style.setProperty("--p", `${seek.value / 10}%`); seek.setAttribute("aria-valuetext", `${v.currentTime.toFixed(1)} of ${d.toFixed(1)} s`); $("time").textContent = `${v.currentTime.toFixed(1)} / ${d.toFixed(1)} s`;
+        if (onTime) onTime(v.currentTime); cancelAnimationFrame(tick); if (run) tick = requestAnimationFrame(paint);
+      }
+      function run() {                                           // play or pause as wanted
+        if (wanted && inView && !dragging && !document.hidden && stage.offsetParent !== null) { load(); const p = v.play(); if (p) p.catch(() => { if (v.paused && inView && !document.hidden) { wanted = false; paint(); } }); } else v.pause();
+        paint();
+      }
+      const toggle = () => { load(); wanted = v.paused; if (wanted) inView = true; run(); };
+      for (const e of ["play", "pause", "loadedmetadata", "seeked"]) v.addEventListener(e, paint);
+      let fade = 0; const touched = () => { stage.classList.add("bar"); clearTimeout(fade); fade = setTimeout(() => (dragging ? touched() : stage.classList.remove("bar")), 2600); };      // the bar: with the mouse over the player or the keys on it (the styles do that), and for a while after a touch
+      stage.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") touched(); });
+      screen.addEventListener("click", toggle); $("play").addEventListener("click", toggle);
+      screen.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggle(); } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); load(); v.currentTime = Math.max(0, Math.min((v.duration || 0) - 0.05, v.currentTime + (e.key === "ArrowRight" ? 1 : -1))); paint(); } });
+      seek.addEventListener("pointerdown", () => { load(); dragging = true; v.pause(); });
+      for (const e of ["pointerup", "pointercancel", "lostpointercapture"]) seek.addEventListener(e, () => { if (dragging) { dragging = false; run(); } });
+      seek.addEventListener("input", () => { load(); if (v.duration) v.currentTime = Math.min(v.duration - 0.03, seek.value / 1000 * v.duration); paint(); });
+      $("full").addEventListener("click", () => { load(); const f = v.requestFullscreen || v.webkitRequestFullscreen || v.webkitEnterFullscreen; if (f) f.call(v); });
+      if (!document.fullscreenEnabled && !document.webkitFullscreenEnabled && !("webkitEnterFullscreen" in HTMLVideoElement.prototype)) $("full").hidden = true;
+      document.addEventListener("visibilitychange", run);
+      if ("IntersectionObserver" in window) {
+        new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) load(); }, { rootMargin: "600px 0px" }).observe(screen);
+        new IntersectionObserver((es) => { for (const e of es) inView = e.intersectionRatio >= 0.35; run(); }, { threshold: [0, 0.35, 0.7] }).observe(screen);
+      } else { inView = true; load(); run(); }
+    };
+    clipPlayer("method", "assets/method/method.mp4?v=3", 36.5, steps);      // (without the first 1.2 s, a fade in from white; its last half second turns into its new first frame; ?v=3 so that no browser plays a copy it kept of an older clip)
+
+    clipPlayer("depth", "assets/method/depth.mp4?v=3", 14.37);       // one to three glimpses on one canvas against DINOv3-S on the whole picture; the depth's RMSE against the compute is drawn under it in the clip (?v=3: so that no browser plays a copy it kept of an older clip)
+
+
+    // The training, step by step: a sentence over the clip for each step, from the time it begins, the new one fading in over the old
+    function steps(t) { if (steps.show) steps.show(t); }
+    (() => {
+      const STEPS = [[0.4, "A pretrained ViT, the teacher, is run on the whole image."], [6.2, "A copy of the teacher, the student, is given one foveated glimpse."],
+        [12.8, "The student writes to a memory, which is supervised with the teacher's output."], [22.8, "The memory is updated after each foveated glimpse."]];
+      const box = document.getElementById("method-steps"); box.innerHTML = '<span></span><span class="off"></span>'; const sp = [...box.children]; let was = -1, a = 0;
+      steps.show = (t) => { const k = Math.max(0, STEPS.filter(([s]) => t >= s).length - 1); if (k === was) return; was = k; a = 1 - a; sp[a].textContent = STEPS[k][1]; sp[a].classList.remove("off"); sp[1 - a].classList.add("off"); };
+      steps.show(0);
+    })();
+  </script>
+  <script>
+    // Citation: the entry is copied as it is written
+    (() => {
+      const button = document.getElementById("bibtex-copy"), entry = document.getElementById("bibtex"), code = entry.querySelector("code"); let back = 0;
+      const told = (s) => { button.textContent = s; clearTimeout(back); back = setTimeout(() => { button.textContent = "Copy"; }, 1800); };
+      const select = () => { const r = document.createRange(), s = getSelection(); r.selectNodeContents(code); s.removeAllRanges(); s.addRange(r); };
+      button.hidden = false; button.setAttribute("aria-live", "polite");
+      button.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(code.textContent + "\n"); told("Copied"); }
+        catch (e) { select(); let done = false; try { done = document.execCommand("copy"); } catch (x) { /* no way to copy: it is selected */ } told(done ? "Copied" : "Selected"); }
+      });
+    })();
+  </script>
+  <script>
+    // The Demonstrations as three sections. Foveation policies and Other models: a player each and a small picture a clip, as the tabs were
+    // (a clip is loaded when it is chosen; the section's clip plays by itself while it is in the window, unless the reader's system asks for
+    // reduced motion). Capabilities: one clip of four panels, with the Method's player.
+    (() => {
+      const DIR = "assets/demos/", calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4v16l13-8z"/></svg>', PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
+      const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+      function group(p, clips) {
+        const $ = (n) => document.getElementById(`${p}-${n}`), screen = $("screen"), seek = $("seek"), videos = new Map();
+        let clip = clips[0], inView = false, wanted = !calm.matches, dragging = false, tick = 0;
+        const cur = () => videos.get(clip.id);
+        function video(c) {
+          let v = videos.get(c.id); if (v) return v;
+          v = el("video"); v.muted = true; v.defaultMuted = true; v.loop = true; v.playsInline = true; v.setAttribute("playsinline", ""); v.preload = "auto"; v.poster = `${DIR}posters/${c.id}.webp`; v.tabIndex = -1;
+          v.setAttribute("aria-label", [c.name, c.note].filter(Boolean).join(", ")); v.src = `${DIR}${c.id}.mp4`;
+          for (const e of ["play", "pause", "loadedmetadata", "seeked"]) v.addEventListener(e, () => { if (v === cur()) paint(); });
+          screen.insertBefore(v, screen.querySelector("i")); videos.set(c.id, v); return v;
+        }
+        function paint() {                                                      // the bar's state from the video's
+          const v = cur(); if (!v) return; const d = v.duration || 0, run = !v.paused;
+          $("play").innerHTML = run ? PAUSE : PLAY; $("play").setAttribute("aria-label", run ? "Pause" : "Play"); screen.classList.toggle("stopped", !run && !wanted);
+          if (!dragging) seek.value = d ? Math.round(v.currentTime / d * 1000) : 0;
+          seek.style.setProperty("--p", `${seek.value / 10}%`); seek.setAttribute("aria-valuetext", `${v.currentTime.toFixed(1)} of ${d.toFixed(1)} s`); $("time").textContent = `${v.currentTime.toFixed(1)} / ${d.toFixed(1)} s`;
+          cancelAnimationFrame(tick); if (run) tick = requestAnimationFrame(paint);
+        }
+        function run() {                                                        // play or pause as wanted
+          const v = cur(); if (!v) return;
+          if (wanted && inView && !dragging && !document.hidden) { const pr = v.play(); if (pr) pr.catch(() => { if (v === cur() && v.paused && !v.ended && inView && !document.hidden) { wanted = false; paint(); } }); } else v.pause();
+          paint();
+        }
+        function choose(c, start = true) {
+          clip = c; for (const b of $("picks").children) { const on = b.dataset.id === c.id; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; }
+          $("name").textContent = c.name; $("note").textContent = c.note; $("left").textContent = c.left; $("right").textContent = c.right;
+          const v = video(c); for (const o of videos.values()) if (o !== v) { o.pause(); o.classList.remove("on"); } v.classList.add("on"); try { v.currentTime = 0; } catch { /* not loaded yet */ }
+          if (start && !calm.matches) wanted = true; run();
+        }
+        for (const c of clips) {                                                // the small pictures
+          const b = el("button", "demos-pick"); b.type = "button"; b.dataset.id = c.id; b.setAttribute("role", "tab"); b.setAttribute("aria-controls", `${p}-panel`);
+          const i = el("img"); i.src = `${DIR}thumbs/${c.id}.webp`; i.alt = ""; i.width = 384; i.height = 188; i.decoding = "async";
+          const n = el("b"); n.textContent = c.pick || c.name; b.append(i); const s = c.say || c.note, w = el("div"); w.append(n); if (s) { const e = el("span"); e.textContent = s; w.append(e); } b.append(w);
+          b.addEventListener("click", () => choose(c)); b.addEventListener("pointerenter", () => { const v = video(c); if (!v.readyState) v.load(); }, { once: true }); $("picks").append(b);
+        }
+        $("picks").addEventListener("keydown", (e) => {                        // arrows, Home and End move along the small pictures
+          const bs = [...$("picks").children], i = bs.indexOf(document.activeElement), n = bs.length, j = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: n - 1 }[e.key];
+          if (i < 0 || j === undefined) return; e.preventDefault(); bs[(j + n) % n].click(); bs[(j + n) % n].focus(); });
+        const toggle = () => { const v = cur(); wanted = v.paused; if (wanted && !inView) inView = true; run(); };
+        const stage = $("stage"); let fade = 0; const touched = () => { stage.classList.add("bar"); clearTimeout(fade); fade = setTimeout(() => (dragging ? touched() : stage.classList.remove("bar")), 2600); };
+        stage.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") touched(); });
+        screen.addEventListener("click", toggle); $("play").addEventListener("click", toggle);
+        screen.addEventListener("keydown", (e) => {
+          if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggle(); }
+          else if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); const v = cur(); v.currentTime = Math.max(0, Math.min((v.duration || 0) - .05, v.currentTime + (e.key === "ArrowRight" ? 1 : -1))); paint(); } });
+        seek.addEventListener("pointerdown", () => { dragging = true; cur().pause(); });
+        for (const e of ["pointerup", "pointercancel", "lostpointercapture"]) seek.addEventListener(e, () => { if (dragging) { dragging = false; run(); } });
+        seek.addEventListener("input", () => { const v = cur(); if (v.duration) v.currentTime = Math.min(v.duration - .03, seek.value / 1000 * v.duration); paint(); });
+        $("full").addEventListener("click", () => { const v = cur(), f = v.requestFullscreen || v.webkitRequestFullscreen || v.webkitEnterFullscreen; if (f) f.call(v); });
+        if (!document.fullscreenEnabled && !document.webkitFullscreenEnabled && !("webkitEnterFullscreen" in HTMLVideoElement.prototype)) $("full").hidden = true;
+        document.addEventListener("visibilitychange", run);
+        for (const b of $("picks").children) { const on = b.dataset.id === clip.id; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; }
+        $("name").textContent = clip.name; $("note").textContent = clip.note; $("left").textContent = clip.left; $("right").textContent = clip.right;
+        let first = true; const open = () => { if (first) { first = false; choose(clip, false); } };
+        if ("IntersectionObserver" in window) {
+          new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) open(); }, { rootMargin: "600px 0px" }).observe(screen);      // the first clip is loaded a little before it is seen
+          new IntersectionObserver((es) => { for (const e of es) inView = e.intersectionRatio >= .35; if (!first) run(); }, { threshold: [0, .35, .7] }).observe(screen);
+        } else { inView = true; open(); }
+      }
+      group("policies", [
+        { id: "object", name: "Object-guided policy", pick: "Object-guided", note: "", say: "Depth from VGGT-\u03a9", left: "Phone camera, YOLO boxes", right: "Depth from VGGT-\u03a9" },
+        { id: "gaze", name: "Human gaze policy", pick: "Human gaze", note: "", say: "AM-RADIO text query", left: "Aria glasses, eye tracking", right: "AM-RADIO text query" }]);
+      group("models", [
+        { id: "dinov3", name: "DINOv3", note: "Dense features", left: "Phone camera, random glimpses", right: "Features" },
+        { id: "dinov2", name: "DINOv2", note: "Dense features", left: "Phone camera, random glimpses", right: "Features" },
+        { id: "pe", name: "PE-Spatial", note: "Object tracking", left: "Tracked object, random glimpses", right: "Features" },
+        { id: "vggt", name: "VGGT-\u03a9 encoder", note: "Pose & 3D", left: "Phone camera", right: "Cameras and 3D map" },
+        { id: "radio", name: "AM-RADIO", note: "Text query", left: "Phone camera, random glimpses", right: "Response to the query" },
+        { id: "ibot", name: "iBOT", note: "Unsupervised segmentation", left: "Phone camera, random glimpses", right: "Segments" }]);
+      clipPlayer("caps", DIR + "capabilities.mp4", 15.3);
+    })();
+  </script>
+</body>
+</html>
